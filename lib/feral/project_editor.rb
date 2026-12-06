@@ -41,9 +41,7 @@ module Feral
         if File.file?(File.join(@project.root, "cmake/FeralCoverage.cmake"))
           apply_coverage(document, name)
         end
-        FileUtils.mkdir_p(File.dirname(full))
-        File.open(full, "wx") { |file| file.write("namespace #{name.tr('-', '_')} { void placeholder() {} }\n") }
-        @created << full
+        scaffold(path, "namespace #{name.tr('-', '_')} { void placeholder() {} }\n")
       end
     end
 
@@ -133,9 +131,9 @@ module Feral
 
     def edit(key, message, description)
       repository = GitRepository.new(@project.root)
-      repository.transaction(message) do
-        @created = []
-        @replaced = {}
+      @changes = {}
+      @replaced = {}
+      repository.transaction(message, changes: @changes) do
         document = CMake::AST.parse_file(@path)
         before = document.to_source
         yield document
@@ -152,6 +150,9 @@ module Feral
     end
 
     def atomic_write(path, content)
+      raise Error, "refusing to replace symlink" if File.symlink?(path)
+      original = File.binread(path)
+      @changes[path] = [original, content]
       Tempfile.create("feral-edit", File.dirname(path)) do |file|
         file.binmode
         file.write(content)

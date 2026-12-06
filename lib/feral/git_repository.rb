@@ -11,8 +11,9 @@ module Feral
       identity!
     end
 
-    def commit(message)
-      git("add", "-A", "--", ".")
+    def commit(message, paths: nil)
+      return false if paths&.empty?
+      git("add", "-A", "--", *(paths || ["."]))
       _, status = capture("diff", "--cached", "--quiet", "--exit-code")
       return false if status.exitstatus == 0
       raise Error, "cannot inspect staged changes" unless status.exitstatus == 1
@@ -20,7 +21,7 @@ module Feral
       true
     end
 
-    def transaction(message)
+    def transaction(message, changes:)
       raise Error, "project must be its own Git repository" unless File.realpath(git("rev-parse", "--show-toplevel").strip) == @root
       raise Error, "commit or stash existing changes before running a generator" unless git("status", "--porcelain=v1", "--untracked-files=all").empty?
       identity!
@@ -33,12 +34,27 @@ module Feral
           git("status", "--porcelain=v1", "--untracked-files=all").empty?
         begin
           yield
-          commit(message)
+          paths = changes.keys.map { |path| relative(path) }
+          actual = changed_paths
+          raise Error, "unexpected concurrent changes; refusing to commit" unless (actual - paths).empty?
+          changes.each do |path, (_, expected)|
+            raise Error, "file changed during generation: #{relative(path)}" unless File.file?(path) && !File.symlink?(path) && File.binread(path) == expected
+          end
+          raise Error, "HEAD changed during generation" unless git("rev-parse", "HEAD").strip == head
+          raise Error, "index changed during generation" unless git("diff", "--cached", "--name-only").empty?
+          commit(message, paths: actual)
         rescue StandardError
-          # Only recover when our original HEAD is still current.
+          # Never reset or clean an entire repository. On failure restore only
+          # our own writes, and only while the expected bytes are still present.
           if git("rev-parse", "HEAD").strip == head
-            git("reset", "--hard", head)
-            git("clean", "-fd", "--", ".")
+            changes.each do |path, (original, expected)|
+              next unless File.file?(path) && !File.symlink?(path) && File.binread(path) == expected
+              original.nil? ? File.delete(path) : File.binwrite(path, original)
+            end
+            # A failed commit may have staged our files. Leave any unrelated
+            # index entries untouched; require manual recovery if hooks changed them.
+            paths = changes.keys.map { |path| relative(path) }
+            git("reset", "-q", head, "--", *paths) unless paths.empty?
           end
           raise
         end
@@ -46,6 +62,18 @@ module Feral
     end
 
     private
+
+    def relative(path)
+      prefix = @root + File::SEPARATOR
+      raise Error, "generator path outside project" unless path.start_with?(prefix)
+      path.delete_prefix(prefix)
+    end
+
+    def changed_paths
+      tracked = git("diff", "--name-only", "-z", "HEAD").split("\0")
+      untracked = git("ls-files", "--others", "--exclude-standard", "-z").split("\0")
+      (tracked + untracked).uniq
+    end
 
     def identity!
       git("var", "GIT_AUTHOR_IDENT")

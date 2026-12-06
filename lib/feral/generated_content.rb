@@ -82,7 +82,7 @@ module Feral
       end
       FileUtils.mkdir_p(File.dirname(path))
       File.open(path, "wx") do |file|
-        @created << path
+        @changes[path] = [nil, content]
         file.write(content)
       end
     end

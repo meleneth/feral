@@ -50,4 +50,23 @@ RSpec.describe "Generator history and documentation" do
       expect(git(root, "diff", "--cached", "--name-only")).to eq("")
     end
   end
+  it "does not commit unrelated changes or erase them during recovery" do
+    Dir.mktmpdir do |dir|
+      root = Feral::Generator.new.create("demo", File.join(dir, "demo"))
+      repository = Feral::GitRepository.new(root)
+      owned = File.join(root, "owned.txt")
+      unrelated = File.join(root, "unrelated.txt")
+      changes = {}
+      expect do
+        repository.transaction("Add owned file", changes: changes) do
+          changes[owned] = [nil, "owned"]
+          File.write(owned, "owned")
+          File.write(unrelated, "user work")
+        end
+      end.to raise_error(Feral::Error, /unexpected concurrent changes/)
+      expect(File.exist?(owned)).to be false
+      expect(File.read(unrelated)).to eq("user work")
+      expect(git(root, "rev-list", "--count", "HEAD")).to eq("1")
+    end
+  end
 end
