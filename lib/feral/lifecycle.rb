@@ -8,6 +8,7 @@ module Feral
     def configure
       validate_policy!
       validate_profiling!
+      require_module!("FeralCoverage", "coverage") if @context.configuration == "desktop-coverage"
       CMake::AST::FileAPI.request(@context.build_dir)
       call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
            "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
@@ -41,8 +42,31 @@ module Feral
       call(executable)
     end
 
+    def coverage
+      require_desktop!("coverage")
+      require_module!("FeralCoverage", "coverage")
+      context = Invocation.new(project: @context.project, configuration: "desktop-coverage", command: "coverage")
+      lifecycle = self.class.new(context, runner: @runner)
+      lifecycle.configure
+      call("cmake", "--build", context.build_dir, "--config", context.cmake_config, "--target", "coverage")
+    end
+
+    def format
+      source_tool("format", "FeralFormat", "clang-format")
+    end
+
+    def format_check
+      source_tool("format-check", "FeralFormat", "clang-format")
+    end
+
+    def lint
+      source_tool("lint", "FeralLint", "clang-tidy")
+    end
+
     def check
       require_desktop!("check")
+      format_check if module_installed?("FeralFormat")
+      lint if module_installed?("FeralLint")
       test
     end
 
@@ -53,6 +77,26 @@ module Feral
     end
 
     private
+
+    def source_tool(target, module_name, recipe)
+      require_desktop!(target)
+      require_module!(module_name, recipe)
+      configure
+      call("cmake", "--build", @context.build_dir, "--config", @context.cmake_config, "--target", target)
+    end
+
+    def module_installed?(name)
+      relative = "cmake/#{name}.cmake"
+      return false unless File.file?(File.join(@context.project.root, relative))
+      document = CMake::AST.parse_file(File.join(@context.project.root, "CMakeLists.txt"))
+      document.nodes.grep(CMake::AST::Command).any? do |node|
+        node.name.casecmp?("include") && node.arguments.first&.raw == relative
+      end
+    end
+
+    def require_module!(name, recipe)
+      raise Error, "run feral use #{recipe} first" unless module_installed?(name)
+    end
 
     def validate_profiling!
       return unless @context.configuration == "desktop-tracy"

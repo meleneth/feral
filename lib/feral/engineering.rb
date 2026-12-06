@@ -92,7 +92,7 @@ module Feral
       <<~DOCKER
         FROM debian:bookworm
         RUN apt-get update && apt-get install -y --no-install-recommends \\
-            ca-certificates git cmake ninja-build g++ clang-tidy ruby python3 llvm pkg-config \\
+            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config \\
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \\
             libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev \\
             && rm -rf /var/lib/apt/lists/*
@@ -124,7 +124,7 @@ module Feral
                 TIDY: ['ON']
           before_script:
             - apt-get update
-            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy ruby python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
           script:
             - cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DFERAL_SANITIZER="$SANITIZER" -DFERAL_CLANG_TIDY="$TIDY"
             - cmake --build build/ci

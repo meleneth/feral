@@ -5,6 +5,7 @@ module Feral
     include GeneratedContent
     include Engineering
     include Profiling
+    include SourceTools
     ARG = CMake::AST::Argument
     DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
 
@@ -37,6 +38,9 @@ module Feral
         if File.file?(File.join(@project.root, "cmake/FeralQuality.cmake"))
           apply_quality(document, name)
         end
+        if File.file?(File.join(@project.root, "cmake/FeralCoverage.cmake"))
+          apply_coverage(document, name)
+        end
         FileUtils.mkdir_p(File.dirname(full))
         File.open(full, "wx") { |file| file.write("namespace #{name.tr('-', '_')} { void placeholder() {} }\n") }
         @created << full
@@ -60,6 +64,10 @@ module Feral
 
     def use(name, target: nil)
       return tracy(target: target) if name == "tracy"
+      if %w[coverage clang-format clang-tidy].include?(name)
+        raise Error, "project-wide module does not accept --target" if target
+        return install_source_tool(name)
+      end
       if name == "catch2"
         raise Error, "Catch2 recipe selects the smoke target" if target
         return catch2

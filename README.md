@@ -32,3 +32,7 @@ The initial slice supports Linux desktop, debug and release configurations, C++2
 ## Tracy profiling
 
 `feral use tracy --target simulation` installs the profiling module and a stable `feral/profile.hpp` instrumentation interface for that target. Repeat for other consumers. `feral activate desktop-tracy` selects a separate RelWithDebInfo build with Tracy enabled; normal fresh build directories default to no Tracy dependency or instrumentation. The client is pinned to Tracy v0.13.1, on-demand capture, localhost-only discovery/connection policy, and no system tracing. Browser profiling is explicitly unsupported. The profiler GUI is not installed by Feral. Use `feral build` then `feral run` and attach a matching Tracy profiler separately.
+
+## Native coverage and source tools
+
+Install independently using `feral use coverage`, `feral use clang-format`, `feral use clang-tidy`. The GCC/gcovr coverage module instruments first-party targets in a separate `desktop-coverage` build and runs CTest before producing HTML and Cobertura XML under `build/desktop/desktop-coverage/coverage/`. Counters are reset before each run. Source filters include src/ and include/ only. `feral format` modifies source; `feral format-check` and `feral lint` are non-mutating checks. All three have equivalent CMake targets. `feral check` includes installed source checks before tests. Source tools require host Ruby and their respective clang tools; ordinary configure does not require them. Existing generated Docker/CI files are preserved and may need manual package updates.

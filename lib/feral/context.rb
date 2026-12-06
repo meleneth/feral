@@ -12,6 +12,7 @@ module Feral
       "desktop-ubsan" => ["desktop", "Debug"],
       "desktop-tsan" => ["desktop", "Debug"],
       "desktop-lint" => ["desktop", "Debug"],
+      "desktop-coverage" => ["desktop", "Debug"],
       "desktop-tracy" => ["desktop", "RelWithDebInfo"],
       "browser" => ["browser", "Debug"],
       "android" => ["android", "Debug"]
@@ -88,6 +89,7 @@ module Feral
     end
     def configure_options
       case configuration
+      when "desktop-coverage" then return ["-DFERAL_COVERAGE=ON", "-DFERAL_SANITIZER=none", "-DFERAL_CLANG_TIDY=OFF"]
       when "desktop-tracy" then return ["-DFERAL_TRACY=ON", "-DFERAL_SANITIZER=none", "-DFERAL_CLANG_TIDY=OFF"]
       when "desktop-asan" then return ["-DFERAL_SANITIZER=address", "-DFERAL_CLANG_TIDY=OFF"]
       when "desktop-ubsan" then return ["-DFERAL_SANITIZER=undefined", "-DFERAL_CLANG_TIDY=OFF"]
