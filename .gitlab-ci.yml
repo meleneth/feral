@@ -1,4 +1,4 @@
-image: ruby:3.3-bookworm
+image: ruby:3.3-trixie
 stages: [test]
 spec:
   stage: test

@@ -90,7 +90,7 @@ module Feral
 
     def docker_source
       <<~DOCKER
-        FROM debian:bookworm
+        FROM debian:trixie
         RUN apt-get update && apt-get install -y --no-install-recommends \\
             ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config \\
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \\
@@ -107,7 +107,7 @@ module Feral
 
     def gitlab_source
       <<~YAML
-        image: debian:bookworm
+        image: debian:trixie
         stages: [test]
         desktop:
           stage: test

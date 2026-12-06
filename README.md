@@ -152,7 +152,7 @@ feral module doctor tracy --target simulation
 | catch2 | Project | Catch2 3.5.2 and CTest integration |
 | tracy | Target | Opt-in performance profiling |
 | manyfold | Project | Offline asset cooking and embedding |
-| docker | Project | Debian Bookworm build environment |
+| docker | Project | Debian Trixie build environment |
 | gitlab | Project | Debug, release, sanitizer and lint CI matrix |
 | deb | Project | CPack Debian binary packaging |
 
