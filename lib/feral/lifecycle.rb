@@ -7,8 +7,8 @@ module Feral
 
     def configure
       CMake::AST::FileAPI.request(@context.build_dir)
-      call("cmake", "-S", @context.project.root, "-B", @context.build_dir,
-           "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}")
+      call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
+           "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
       graph = CMake::AST::FileAPI.read(@context.build_dir)
       CMake::AST::Verification::Expectations.new
         .target(@context.project.name, type: "EXECUTABLE", sources: ["src/main.cpp"])
@@ -21,12 +21,14 @@ module Feral
     end
 
     def test
+      require_desktop!("test")
       build
       call("ctest", "--test-dir", @context.build_dir, "-C", @context.cmake_config,
            "--output-on-failure", "--no-tests=error")
     end
 
     def run
+      require_desktop!("run")
       build
       graph = CMake::AST::FileAPI.read(@context.build_dir)
       target = graph.configuration(@context.cmake_config).target(@context.project.name)
@@ -38,11 +40,16 @@ module Feral
     end
 
     def clean
+      raise Error, "Android toolchain selection is not implemented yet" if @context.platform == "android"
       return unless File.exist?(@context.build_dir)
       call("cmake", "--build", @context.build_dir, "--config", @context.cmake_config, "--target", "clean")
     end
 
     private
+
+    def require_desktop!(operation)
+      raise Error, "#{operation} is not implemented for #{@context.platform}" unless @context.platform == "desktop"
+    end
 
     def call(*argv)
       raise Error, "command failed: #{argv.shelljoin}" unless @runner.call(*argv)

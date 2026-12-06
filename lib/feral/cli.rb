@@ -27,7 +27,7 @@ module Feral
       resolver = bare ? Context::ExplicitResolver.new : Context::AmbientResolver.new(cwd: cwd, env: env)
       if command == "activate"
         raise Error, "activate is unavailable in bare mode" if bare
-        raise Error, "usage: activate debug|release" unless args.length == 1 && (options.keys - [:project]).empty?
+        raise Error, "usage: activate PROFILE" unless args.length == 1 && (options.keys - [:project]).empty?
         context = resolver.resolve(command, options.merge(configuration: args.first))
         context.project.activate(context.configuration)
         out.puts context.configuration
@@ -45,7 +45,7 @@ module Feral
       if explain
         out.puts context.bare_argv.shelljoin
       elsif command == "status"
-        out.puts "#{context.project.name} desktop/#{context.configuration}"
+        out.puts "#{context.project.name} #{context.platform}/#{context.configuration}"
       else
         Lifecycle.new(context).public_send(command)
       end

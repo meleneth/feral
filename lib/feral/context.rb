@@ -4,7 +4,14 @@ module Feral
   class Project
     FILE = "Feralfile"
     NAME = /\A[A-Za-z][A-Za-z0-9_-]*\z/
-    CONFIGS = %w[debug release].freeze
+    PROFILES = {
+      "debug" => ["desktop", "Debug"],
+      "release" => ["desktop", "Release"],
+      "desktop" => ["desktop", "Debug"],
+      "browser" => ["browser", "Debug"],
+      "android" => ["android", "Debug"]
+    }.transform_values(&:freeze).freeze
+    CONFIGS = PROFILES.keys.freeze
     attr_reader :path, :name
 
     def self.discover(cwd)
@@ -61,8 +68,16 @@ module Feral
       freeze
     end
 
-    def build_dir = File.join(project.root, "build", "desktop", configuration)
-    def cmake_config = configuration == "debug" ? "Debug" : "Release"
+    def platform = Project::PROFILES.fetch(configuration).first
+    def cmake_config = Project::PROFILES.fetch(configuration).last
+    def build_dir = File.join(project.root, "build", platform, configuration)
+    def configure_prefix
+      platform == "browser" ? ["emcmake", "cmake"] : ["cmake"]
+    end
+    def configure_options
+      return [] unless platform == "android"
+      raise Error, "Android toolchain selection is not implemented yet"
+    end
 
     def bare_argv
       ["feral_bare", command, "--project", project.path, "--configuration", configuration]
