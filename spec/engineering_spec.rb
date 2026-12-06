@@ -38,6 +38,7 @@ RSpec.describe "Engineering policies" do
     data = YAML.safe_load(original)
     expect(data["desktop"]["parallel"]["matrix"].length).to eq(3)
     File.write(path, original + "# custom\n")
+    Feral::GitRepository.new(@root).commit("Customize CI")
     @editor.ci
     expect(File.read(path)).to end_with("# custom\n")
     expect(File.read(File.join(@root, "Dockerfile"))).to include("debian:bookworm")

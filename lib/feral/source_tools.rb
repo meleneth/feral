@@ -1,7 +1,12 @@
 module Feral
   module SourceTools
     def install_source_tool(name)
-      edit do |document|
+      details = {
+        "coverage" => "Run `feral coverage` for native GCC/gcovr HTML and Cobertura reports in the desktop-coverage build.",
+        "clang-format" => "Run `feral format` to rewrite first-party sources or `feral format-check` to verify them.",
+        "clang-tidy" => "Run `feral lint` for compilation-database-based first-party analysis."
+      }
+      edit("module:#{name}", "Install #{name} module", details.fetch(name)) do |document|
         case name
         when "coverage"
           scaffold("cmake/FeralCoverage.cmake", coverage_module)

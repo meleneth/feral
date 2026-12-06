@@ -11,6 +11,7 @@ module Feral
         write(root, ".gitignore", "/build/\n/.feral/\n")
         if language != "cpp"
           Languages.fetch(language).scaffold(root, name)
+          finish(root, name, language)
           return root
         end
         write(root, "src/main.cpp", "#include <iostream>\nint main() { std::cout << \"Hello from #{name}!\\n\"; }\n")
@@ -33,6 +34,7 @@ module Feral
         CMAKE
         document.append_command(:add_test, "NAME", "#{name}_smoke", "COMMAND", "#{name}_smoke")
         document.write(File.join(root, "CMakeLists.txt"))
+        finish(root, name, language)
       rescue StandardError
         FileUtils.remove_entry_secure(root)
         raise
@@ -41,6 +43,13 @@ module Feral
     end
 
     private
+
+    def finish(root, name, language)
+      write(root, "README.md", Documentation.bootstrap(name, language))
+      repository = GitRepository.new(root)
+      repository.init
+      repository.commit("Bootstrap #{language} project #{name}")
+    end
 
     def write(root, path, content)
       file = File.join(root, path)

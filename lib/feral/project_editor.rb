@@ -16,7 +16,7 @@ module Feral
 
     def library(name)
       validate_name(name)
-      edit do |document|
+      edit("library:#{name}", "Add library #{name}", "Static library `#{name}`; implementation in `src/#{name}/`. Link with `feral link TARGET #{name}`.") do |document|
         path = "src/#{name}/#{name}.cpp"
         declarations = document.commands.select { |c| %w[add_library add_executable].include?(c.name.downcase) && c.arguments.first&.raw == name }
         if declarations.any?
@@ -54,12 +54,12 @@ module Feral
       name = repo.downcase.tr("-", "_").tr(".", "_")
       validate_name(name)
       raise Error, "dependency revision must not be a moving branch" if %w[main master HEAD].include?(revision)
-      edit { |document| add_dependency(document, name, owner, repo, revision) }
+      edit("dependency:#{name}", "Add dependency #{owner}/#{repo}", "FetchContent dependency `#{owner}/#{repo}` at `#{revision}`.") { |document| add_dependency(document, name, owner, repo, revision) }
     end
 
     def link(target, dependency)
       validate_name(target)
-      edit { |document| document.target(target).links.add(ARG.word(dependency)) }
+      edit("link:#{target}:#{dependency}", "Link #{target} to #{dependency}", "`#{target}` privately links `#{dependency}`.") { |document| document.target(target).links.add(ARG.word(dependency)) }
     end
 
     def use(name, target: nil)
@@ -73,7 +73,10 @@ module Feral
         return catch2
       end
       recipe = Recipes.fetch(name)
-      edit do |document|
+      consumer = target || @project.name
+      key = recipe.target ? "use:#{name}:#{consumer}" : "use:#{name}"
+      detail = recipe.target ? "Recipe `#{name}` links `#{recipe.target}` to `#{consumer}`." : "Recipe `#{name}` installs build-time functions."
+      edit(key, "Install #{name} recipe", detail) do |document|
         recipe.apply(document)
         if recipe.target
           document.target(target || @project.name).links.add(ARG.word(recipe.target))
@@ -84,7 +87,7 @@ module Feral
     end
 
     def catch2
-      edit do |document|
+      edit("catch2", "Install Catch2 testing", "Catch2 v3.5.2; run `feral test` or CTest. Tests live in `tests/`.") do |document|
         add_dependency(document, "catch2", "catchorg", "Catch2", "v3.5.2")
         target = "#{@project.name}_smoke"
         document.target(target).links.add(ARG.word("Catch2::Catch2WithMain"))
@@ -128,17 +131,24 @@ module Feral
       document.insert_after(declaration, "FetchContent_MakeAvailable(#{name})")
     end
 
-    def edit
-      @created = []
-      @replaced = {}
-      document = CMake::AST.parse_file(@path)
-      before = document.to_source
-      yield document
-      atomic_write(@path, document.to_source) unless before == document.to_source
-    rescue StandardError
-      @created.each { |path| File.delete(path) if File.file?(path) }
-      @replaced.each { |path, content| atomic_write(path, content) }
-      raise
+    def edit(key, message, description)
+      repository = GitRepository.new(@project.root)
+      repository.transaction(message) do
+        @created = []
+        @replaced = {}
+        document = CMake::AST.parse_file(@path)
+        before = document.to_source
+        yield document
+        atomic_write(@path, document.to_source) unless before == document.to_source
+        path = File.join(@project.root, "README.md")
+        original = File.file?(path) ? File.binread(path) : Documentation.bootstrap(@project.name, @project.language)
+        updated = Documentation.add(original, key, description)
+        if File.file?(path)
+          atomic_write(path, updated) unless File.binread(path) == updated
+        else
+          scaffold("README.md", updated)
+        end
+      end
     end
 
     def atomic_write(path, content)

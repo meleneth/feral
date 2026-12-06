@@ -1,7 +1,7 @@
 module Feral
   module Engineering
     def quality
-      edit do |document|
+      edit("quality", "Install strict quality policy", "Strict compiler warnings, clang-tidy and isolated sanitizer profiles (`desktop-asan`, `desktop-ubsan`, `desktop-tsan`, `desktop-lint`).") do |document|
         scaffold("cmake/FeralQuality.cmake", quality_module)
         scaffold(".clang-tidy", clang_tidy_config)
         project = document.nodes.grep(CMake::AST::Command).find { |node| node.name.casecmp?("project") }
@@ -21,7 +21,7 @@ module Feral
     end
 
     def docker
-      edit do |_document|
+      edit("docker", "Add Debian build container", "Build and test in Docker with `docker build -t project .`.") do |_document|
         scaffold("Dockerfile", docker_source)
         scaffold(".dockerignore", ".git\nbuild\n.feral\n")
       end
@@ -29,7 +29,7 @@ module Feral
 
     def ci
       quality
-      edit do |_document|
+      edit("gitlab", "Add GitLab CI", "GitLab CI runs debug, release, sanitizer and clang-tidy jobs. No GitHub Actions.") do |_document|
         scaffold(".gitlab-ci.yml", gitlab_source)
       end
     end

@@ -3,7 +3,7 @@ module Feral
     def tracy(target: nil)
       target ||= @project.name
       validate_name(target)
-      edit do |document|
+      edit("tracy:#{target}", "Enable Tracy for #{target}", "Tracy v0.13.1 for `#{target}`; include `feral/profile.hpp`, activate `desktop-tracy`, then run and attach the profiler.") do |document|
         document.target(target).declaration
         scaffold("cmake/FeralTracy.cmake", tracy_module)
         scaffold("include/feral/profile.hpp", profile_header)

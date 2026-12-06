@@ -4,7 +4,7 @@ module Feral
       validate_name(name)
       target ||= @project.name
       validate_name(target)
-      edit do |document|
+      edit("codegen:#{name}:#{target}", "Add #{name} Ruby generation pipeline", "Edit `content/#{name}.rb`; `tools/generate_#{name}.rb` generates a build-directory header for `#{target}`.") do |document|
         document.target(target).declaration
         source = "content/#{name}.rb"
         script = "tools/generate_#{name}.rb"
@@ -33,7 +33,7 @@ module Feral
       raise Error, "asset name must be lowercase" unless /\A[a-z][a-z0-9_]*\z/.match?(name)
       target ||= @project.name
       validate_name(target)
-      edit do |document|
+      edit("assets:#{name}:#{target}", "Add #{name} asset pipeline", "Manyfold cooks `assets/#{name}/` and embeds the bundle in `#{target}`. Native Linux/Android only.") do |document|
         document.target(target).declaration
         Recipes.fetch("manyfold").apply(document)
         library = "#{name}_assets"
