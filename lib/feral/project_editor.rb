@@ -131,6 +131,18 @@ module Feral
         unless matches.length == 1 && matches.first.arguments.map(&:raw) == expected
           raise Error, "conflicting dependency declaration for #{name}"
         end
+        declaration = matches.first
+        populations = document.commands(:FetchContent_MakeAvailable).select do |command|
+          command.arguments.any? { |arg| arg.raw.casecmp?(name) }
+        end
+        unless document.nodes.include?(declaration) && populations.length == 1 &&
+               document.nodes.include?(populations.first) && populations.first.arguments.map(&:raw) == [name]
+          raise Error, "ambiguous dependency population for #{name}"
+        end
+        population = populations.first
+        if document.nodes.index(population) < document.nodes.index(declaration)
+          document.move_after(population, declaration)
+        end
         return
       end
       # Dependency declarations must precede all generated target declarations.
@@ -138,10 +150,10 @@ module Feral
       raise Error, "no top-level project command" unless anchor
       include_command = document.commands(:include).find { |c| c.arguments.first&.raw == "FetchContent" }
       unless include_command
-        include_command = document.insert_after(anchor, "include(FetchContent)").grep(CMake::AST::Command).first
+        include_command = document.insert_after(anchor, "include(FetchContent)").grep(CMake::AST::Command).last
       end
       raise Error, "conditional FetchContent include" unless document.nodes.include?(include_command)
-      declaration = document.insert_after(include_command, "FetchContent_Declare(#{expected.join(' ')})").grep(CMake::AST::Command).first
+      declaration = document.insert_after(include_command, "FetchContent_Declare(#{expected.join(' ')})").grep(CMake::AST::Command).last
       document.insert_after(declaration, "FetchContent_MakeAvailable(#{name})")
     end
 
