@@ -6,6 +6,11 @@ module Feral
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
       bare = File.basename(program) == "feral_bare"
+      if args.empty? && !bare
+        require_relative "project_dashboard"
+        context = Context::AmbientResolver.new(cwd: cwd, env: env).resolve("status", { project: Project.discover(cwd) })
+        return ProjectDashboard.new(context, out: out).run
+      end
       command = args.shift
       options = {}
       parser = OptionParser.new do |p|
