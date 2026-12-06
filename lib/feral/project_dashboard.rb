@@ -1,3 +1,5 @@
+require_relative "cmake_inventory"
+
 module Feral
   # Read-only projection of the manifest and native project state.
   class ProjectDashboard
@@ -27,8 +29,10 @@ module Feral
           { name: "Refresh project", value: :refresh },
           { name: "Quit", value: :quit }
         ]
+        choices.insert(1, { name: "Inspect CMake build system", value: :cmake }) if @project.language == "cpp"
         case @prompt.select("Project dashboard", choices)
         when :modules then browse_modules
+        when :cmake then browse_cmake
         when :refresh
           project = Project.new(@project.path)
           @context = Invocation.new(project: project, configuration: project.active, command: "status")
@@ -50,6 +54,14 @@ module Feral
       @out.puts "Git: #{git_state}"
       MANIFESTS.fetch(@project.language).each { |path| show_file(path) }
       %w[Dockerfile .gitlab-ci.yml].each { |path| show_file(path, optional: true) }
+      if @project.language == "cpp"
+        @inventory = CMakeInventory.new(@project.root)
+        @out.puts "CMake static inventory: #{@inventory.files.size} files, #{@inventory.dependencies.size} dependency mentions, #{@inventory.targets.size} target declarations"
+        @inventory.dependencies.group_by(&:kind).each do |kind, entries|
+          @out.puts "  #{kind}: #{entries.map(&:name).uniq.join(', ')}"
+        end
+        @inventory.errors.each { |error| @out.puts paint(error, :warning) }
+      end
       results = capabilities
       if results.empty?
         @out.puts "No registered capabilities for this language"
@@ -71,6 +83,22 @@ module Feral
     end
 
     private
+
+    def browse_cmake
+      inventory = @inventory || CMakeInventory.new(@project.root)
+      groups = { "Dependencies" => inventory.dependencies, "Targets" => inventory.targets,
+                 "Link declarations" => inventory.links, "All recognized commands" => inventory.entries }
+      loop do
+        selected = @prompt.select("CMake static inventory (not evaluated)", groups.keys + ["Back"])
+        return if selected.nil? || selected == "Back"
+        groups.fetch(selected).each do |entry|
+          suffix = entry.nested ? " [nested]" : ""
+          @out.puts paint("#{entry.kind}: #{entry.name}#{suffix}", :title)
+          @out.puts "  #{entry.arguments.join(' ')}" unless entry.arguments.empty?
+          @out.puts "  Source: #{entry.source}"
+        end
+      end
+    end
 
     def browse_modules
       results = capabilities
