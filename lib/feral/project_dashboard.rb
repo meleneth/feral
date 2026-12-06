@@ -29,7 +29,8 @@ module Feral
         actions = @screen.actions(@prompt)
         actions.each_key { |name| choices.insert(1, { name: name, value: name }) }
         choices.insert(1, { name: "Switch configuration", value: :configuration }) if @project.configurations.size > 1
-        case @prompt.select("Project dashboard", choices)
+        selected = @prompt.select("Project dashboard", choices)
+        case selected
         when :modules then browse_modules
         when :configuration then switch_configuration
         when :refresh
