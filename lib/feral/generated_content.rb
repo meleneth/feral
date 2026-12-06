@@ -41,7 +41,7 @@ module Feral
         root = "assets/#{name}"
         bundle = "#{name}_bundle"
         ensure_statement(document, "manyfold_add_library(TARGET #{library} SOURCE_DIR #{root})", key: ["manyfold_add_library", "TARGET", library])
-        document.target(target).links.add(ARG.word(library))
+        document.target(target).links.add(CMake::AST::Argument.word(library))
         ensure_statement(document, "get_target_property(#{bundle} #{library} MANYFOLD_BUNDLE)", key: ["get_target_property", bundle])
         ensure_statement(document, "manyfold_embed(TARGET #{target} INPUT \"#{cmake_variable(bundle)}\" NAME #{name}_bytes PRODUCER #{library}_cook)", key: ["manyfold_embed", "TARGET", target, "INPUT", "\"#{cmake_variable(bundle)}\""])
         scaffold("#{root}/triangle/asset.rb", "asset :mesh, :triangle, source: \"triangle.obj\"\n")
