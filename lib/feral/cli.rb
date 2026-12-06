@@ -37,6 +37,7 @@ module Feral
         raise Error, "activate is unavailable in bare mode" if bare
         raise Error, "usage: activate PROFILE" unless args.length == 1 && (options.keys - [:project]).empty?
         context = resolver.resolve(command, options.merge(configuration: args.first))
+        GitRepository.new(context.project.root).assert_clean!
         context.project.activate(context.configuration)
         out.puts context.configuration
         return 0
@@ -45,6 +46,7 @@ module Feral
         allowed = [:project, :configuration] + (%w[use codegen assets].include?(command) ? [:target] : [])
         raise Error, "unexpected options" unless (options.keys - allowed).empty?
         context = resolver.resolve(command, options)
+        GitRepository.new(context.project.root).assert_clean!
         raise Error, "#{command} is currently a C++ project generator" unless context.project.language == "cpp"
         editor = ProjectEditor.new(context.project)
         case command
@@ -95,6 +97,7 @@ module Feral
       elsif command == "status"
         out.puts "#{context.project.name} #{context.platform}/#{context.configuration}"
       else
+        GitRepository.new(context.project.root).assert_clean!
         Languages::Mutations.execute(context, command) do
           Languages.fetch(context.project.language).execute(context, command)
         end

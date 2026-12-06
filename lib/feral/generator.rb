@@ -6,11 +6,12 @@ module Feral
       root = File.expand_path(destination)
       raise Error, "destination exists: #{root}" if File.exist?(root) || File.symlink?(root)
       Dir.mkdir(root)
+      @written = []
       begin
         write(root, Project::FILE, JSON.pretty_generate({"schema"=>1, "name"=>name, "language"=>language}) + "\n")
         write(root, ".gitignore", "/build/\n/.feral/\n")
         if language != "cpp"
-          Languages.fetch(language).scaffold(root, name)
+          @written.concat(Languages.fetch(language).scaffold(root, name))
           finish(root, name, language)
           return root
         end
@@ -33,7 +34,7 @@ module Feral
           endif()
         CMAKE
         document.append_command(:add_test, "NAME", "#{name}_smoke", "COMMAND", "#{name}_smoke")
-        document.write(File.join(root, "CMakeLists.txt"))
+        write(root, "CMakeLists.txt", document.to_source)
         finish(root, name, language)
       rescue StandardError
         FileUtils.remove_entry_secure(root)
@@ -48,13 +49,14 @@ module Feral
       write(root, "README.md", Documentation.bootstrap(name, language))
       repository = GitRepository.new(root)
       repository.init
-      repository.commit("Bootstrap #{language} project #{name}")
+      repository.commit("Bootstrap #{language} project #{name}", paths: @written)
     end
 
     def write(root, path, content)
       file = File.join(root, path)
       FileUtils.mkdir_p(File.dirname(file))
       File.binwrite(file, content)
+      @written << path
     end
   end
 end

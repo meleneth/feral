@@ -32,11 +32,13 @@ module Feral
       end
 
       def scaffold(root, name)
-        @template.call(name).each do |relative, content|
+        files = @template.call(name)
+        files.each do |relative, content|
           path = File.join(root, relative)
           FileUtils.mkdir_p(File.dirname(path))
           File.binwrite(path, content)
         end
+        files.keys
       end
 
       def execute(context, command, runner: nil)

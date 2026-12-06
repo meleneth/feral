@@ -40,3 +40,5 @@ Install independently using `feral use coverage`, `feral use clang-format`, `fer
 ## Generated project history
 
 Feral initializes Git at bootstrap and commits each documented generator operation separately. Generator and formatting operations require a clean working tree. `feral configure` for Ruby, Python and Vue records the native dependency lockfile in its own commit when it changes. `feral format` commits first-party formatting only; repeated unchanged operations do not create commits. Python execution uses `uv run --locked`, requiring initial configuration. Local build products and activation state are not committed. Do not edit files concurrently with Feral. Existing project READMEs retain authored content outside the managed capability section.
+
+All project actions (including build, test, run, activation and checks) require a clean repository at CLI dispatch. `status` and `explain` are exempt; `new` requires a nonexistent destination and bootstraps its own repository. Staging accepts explicit regular-file paths only, including bootstrap, and uses literal Git pathspecs. No broad staging fallback exists.

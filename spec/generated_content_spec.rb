@@ -15,7 +15,7 @@ RSpec.describe "Generated content" do
     path = File.join(@root, "CMakeLists.txt")
     before = File.binread(path)
     File.write(File.join(@root, "content/skills.rb"), "entry :fire, 42\n")
-    Feral::GitRepository.new(@root).commit("Author skills catalog")
+    Feral::GitRepository.new(@root).commit("Author skills catalog", paths: ["content/skills.rb"])
     @editor.codegen("skills")
     expect(File.binread(path)).to eq(before)
     expect(File.read(File.join(@root, "content/skills.rb"))).to eq("entry :fire, 42\n")

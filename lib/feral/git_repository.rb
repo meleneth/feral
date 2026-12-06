@@ -11,19 +11,27 @@ module Feral
       identity!
     end
 
-    def commit(message, paths: nil)
-      return false if paths&.empty?
-      git("add", "-A", "--", *(paths || ["."]))
+    def commit(message, paths:)
+      paths = paths.uniq
+      return false if paths.empty?
+      paths.each { |path| validate_stage_path!(path) }
+      git("--literal-pathspecs", "add", "--", *paths)
       _, status = capture("diff", "--cached", "--quiet", "--exit-code")
       return false if status.exitstatus == 0
       raise Error, "cannot inspect staged changes" unless status.exitstatus == 1
-      git("commit", "-m", message, *(paths ? ["--only", "--", *paths] : []))
+      staged = git("diff", "--cached", "--name-only", "-z").split("\0")
+      raise Error, "unexpected staged files" unless (staged - paths).empty?
+      git("--literal-pathspecs", "commit", "-m", message, "--only", "--", *paths)
       true
     end
 
-    def transaction(message, changes:)
+    def assert_clean!
       raise Error, "project must be its own Git repository" unless File.realpath(git("rev-parse", "--show-toplevel").strip) == @root
-      raise Error, "commit or stash existing changes before running a generator" unless git("status", "--porcelain=v1", "--untracked-files=all").empty?
+      raise Error, "commit or stash existing changes before running an action" unless git("status", "--porcelain=v1", "--untracked-files=all").empty?
+    end
+
+    def transaction(message, changes:)
+      assert_clean!
       identity!
       head = git("rev-parse", "HEAD").strip
       # Serialize cooperating Feral generators; refuse rather than mix changes.
@@ -43,7 +51,7 @@ module Feral
           raise Error, "HEAD changed during generation" unless git("rev-parse", "HEAD").strip == head
           raise Error, "index changed during generation" unless git("diff", "--cached", "--name-only").empty?
           raise Error, "generated files are ignored by Git" unless (paths - actual).empty?
-          commit(message, paths: actual)
+          commit(message, paths: paths)
         rescue StandardError
           # Never reset or clean an entire repository. On failure restore only
           # our own writes, and only while the expected bytes are still present.
@@ -55,7 +63,7 @@ module Feral
             # A failed commit may have staged our files. Leave any unrelated
             # index entries untouched; require manual recovery if hooks changed them.
             paths = changes.keys.map { |path| relative(path) }
-            git("reset", "-q", head, "--", *paths) unless paths.empty?
+            git("--literal-pathspecs", "reset", "-q", head, "--", *paths) unless paths.empty?
           end
           raise
         end
@@ -91,6 +99,16 @@ module Feral
     end
 
     private
+
+    def validate_stage_path!(path)
+      raise Error, "expected explicit relative file path" unless path.is_a?(String) &&
+        !path.empty? && !Pathname.new(path).absolute? &&
+        path.split("/").none? { |part| %w[. .. .git].include?(part) } &&
+        File.expand_path(path, @root).delete_prefix(@root + File::SEPARATOR) == path
+      full = File.join(@root, path)
+      raise Error, "not a regular project file: #{path}" unless File.file?(full) &&
+        !File.symlink?(full) && File.realpath(full) == full
+    end
 
     def relative(path)
       prefix = @root + File::SEPARATOR

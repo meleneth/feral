@@ -15,7 +15,7 @@ module Feral
       "# #{name}\n\n## Development\n\n#{requirements}\n\n" +
         "Run from the project root:\n\n" +
         "~~~sh\n#{commands.map { |command| "feral #{command}" }.join("\n")}\n~~~\n\n" +
-        "Feral generators require a clean Git working tree and commit each logical change.\n\n" +
+        "Feral actions require a clean Git working tree. Generators commit each logical change; status and explain are read-only exceptions.\n\n" +
         "## Installed capabilities\n\n#{START}\n#{FINISH}\n"
     end
 
