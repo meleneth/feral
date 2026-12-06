@@ -21,6 +21,21 @@ module Feral
         p.on("--destination PATH") { |v| options[:destination] = v }
       end
       parser.parse!(args)
+      if command == "module" && %w[status doctor].include?(args.first)
+        operation = args.shift
+        raise Error, "usage: module #{operation} [NAME] [--target TARGET]" unless args.length <= 1 &&
+          (options.keys - [:project, :configuration, :target]).empty?
+        raise Error, "--target requires a module name" if options[:target] && args.empty?
+        resolver = bare ? Context::ExplicitResolver.new : Context::AmbientResolver.new(cwd: cwd, env: env)
+        context = resolver.resolve("module", options)
+        inspector = ModuleInspection.new(context.project)
+        entries = args.empty? ? Modules.all.select { |entry| entry.languages.include?(context.project.language) } : [Modules.fetch(args.first)]
+        results = entries.map { |entry| inspector.inspect(entry, target: options[:target]) }
+        results.each do |result|
+          out.puts "#{result.name}\t#{result.state}\t#{result.details.join('; ')}"
+        end
+        return operation == "doctor" && results.any? { |result| !%w[installed available].include?(result.state) } ? 1 : 0
+      end
       if command == "modules" || command == "module"
         raise Error, "unexpected options" unless (options.keys - [:language]).empty?
         if command == "modules"

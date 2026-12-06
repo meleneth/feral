@@ -1,0 +1,160 @@
+module Feral
+  class ModuleInspection
+    Result = Struct.new(:name, :state, :details, keyword_init: true)
+    FILES = {
+      "quality"=>%w[cmake/FeralQuality.cmake .clang-tidy],
+      "coverage"=>%w[cmake/FeralCoverage.cmake tools/feral_coverage.rb],
+      "clang-format"=>%w[cmake/FeralFormat.cmake .clang-format tools/feral_source_tool.rb],
+      "clang-tidy"=>%w[cmake/FeralLint.cmake .clang-tidy tools/feral_source_tool.rb],
+      "tracy"=>%w[cmake/FeralTracy.cmake include/feral/profile.hpp],
+      "docker"=>%w[Dockerfile .dockerignore],
+      "gitlab"=>%w[.gitlab-ci.yml]
+    }.freeze
+
+    def initialize(project)
+      @project = project
+    end
+
+    def inspect(entry, target: nil)
+      return result(entry, "unsupported", "language #{@project.language}") unless entry.languages.include?(@project.language)
+      raise Error, "#{entry.name} does not accept --target" if target && entry.scope != "target"
+      @document ||= CMake::AST.parse_file(File.join(@project.root, "CMakeLists.txt"))
+      target ||= @project.name
+      if Recipes::CATALOG.key?(entry.name)
+        inspect_recipe(entry, target)
+      elsif entry.name == "catch2"
+        inspect_catch2(entry)
+      else
+        inspect_module(entry, target)
+      end
+    end
+
+    private
+
+    def result(entry, state, *details)
+      Result.new(name: entry.name, state: state, details: details.freeze).freeze
+    end
+
+    def file?(path)
+      full = File.join(@project.root, path)
+      File.file?(full) && !File.symlink?(full) && File.realpath(full) == full
+    end
+
+    def commands(name, first)
+      @document.commands(name).select { |command| command.arguments.first&.raw == first }
+    end
+
+    def recorded?(key)
+      return false unless file?("README.md")
+      text = File.binread(File.join(@project.root, "README.md"))
+      start = text.index(Documentation::START)
+      finish = text.index(Documentation::FINISH)
+      return false unless start && finish && start < finish
+      text[start...finish].include?("<!-- feral:entry:#{key.unpack1('H*')} -->")
+    end
+
+    def linked?(target, dependency)
+      commands(:target_link_libraries, target).any? do |command|
+        @document.nodes.include?(command) && command.arguments.drop(1).any? { |arg| arg.raw == dependency }
+      end
+    end
+
+    def inspect_recipe(entry, target)
+      recipe = Recipes.fetch(entry.name)
+      key = "use:#{entry.name}"
+      target_key = "#{key}:#{target}"
+      declarations = commands(:FetchContent_Declare, "feral_#{entry.name}")
+      if declarations.empty?
+        return result(entry, "incomplete", "README records missing recipe") if recorded?(key) || recorded?(target_key)
+        return result(entry, "available", "not installed")
+      end
+      return result(entry, "conflicting", "multiple or conditional declarations") unless declarations.length == 1 && @document.nodes.include?(declarations.first)
+      args = declarations.first.arguments.map(&:raw)
+      repo = args[args.index("GIT_REPOSITORY").to_i + 1] if args.include?("GIT_REPOSITORY")
+      pin = args[args.index("GIT_TAG").to_i + 1] if args.include?("GIT_TAG")
+      expected_repo = CMake::AST::Argument.literal("https://github.com/#{recipe.repo}.git").to_source
+      return result(entry, "conflicting", "unexpected upstream repository") unless repo == expected_repo
+      return result(entry, "incomplete", "missing revision") unless pin
+      return result(entry, "outdated", "pin #{pin}; catalog #{recipe.revision}") unless pin == CMake::AST::Argument.literal(recipe.revision).to_source
+      # Apply only to a private AST clone; existing recipe validation must be a no-op.
+      clone = CMake::AST.parse(@document.to_source)
+      begin
+        recipe.apply(clone)
+      rescue Error, CMake::AST::EditError => error
+        return result(entry, "conflicting", error.message)
+      end
+      return result(entry, "incomplete", "recipe would require structural edits") unless clone.to_source == @document.to_source
+      entry.requires.each do |dependency|
+        check = inspect(Modules.fetch(dependency), target: nil)
+        return result(entry, "incomplete", "prerequisite #{dependency}: #{check.state}") unless %w[installed prerequisite].include?(check.state)
+      end
+      if recipe.target && !linked?(target, recipe.target)
+        return result(entry, "incomplete", "documented target link missing") if recorded?(target_key)
+        return result(entry, "prerequisite", "dependency present; not linked to #{target}")
+      end
+      return result(entry, "incomplete", "missing README entry") unless recorded?(recipe.target ? target_key : key)
+      result(entry, "installed", recipe.revision, recipe.target ? "linked to #{target}" : "build functions")
+    end
+
+    def inspect_module(entry, target)
+      required = FILES.fetch(entry.name)
+      key = case entry.name
+            when "tracy" then "tracy:#{target}"
+            when "coverage", "clang-format", "clang-tidy" then "module:#{entry.name}"
+            else entry.name
+            end
+      present = required.select { |path| file?(path) }
+      module_file = required.find { |path| path.start_with?("cmake/") }
+      includes = module_file ? commands(:include, module_file) : []
+      if present.empty? && includes.empty? && !recorded?(key)
+        return result(entry, "available", "not installed")
+      end
+      missing = required - present
+      return result(entry, "incomplete", "missing #{missing.join(', ')}") unless missing.empty?
+      if module_file
+        return result(entry, "incomplete", "missing module include") if includes.empty?
+        return result(entry, "conflicting", "ambiguous module include") unless includes.length == 1 && @document.nodes.include?(includes.first)
+        CMake::AST.parse_file(File.join(@project.root, module_file))
+      end
+      if entry.name == "tracy"
+        bindings = commands(:feral_tracy, target)
+        return result(entry, recorded?(key) ? "incomplete" : "prerequisite", "missing binding for #{target}") if bindings.empty?
+        return result(entry, "conflicting", "ambiguous Tracy binding") unless bindings.length == 1 && @document.nodes.include?(bindings.first)
+      end
+      if %w[quality coverage].include?(entry.name)
+        function = entry.name == "quality" ? "feral_quality" : "feral_coverage"
+        owned = @document.nodes.grep(CMake::AST::Command).select do |node|
+          %w[add_executable add_library].include?(node.name.downcase) &&
+            node.arguments.drop(1).any? { |arg| arg.raw.start_with?("src/", "tests/") }
+        end
+        owned.each do |node|
+          name = node.arguments.first.raw
+          bindings = commands(function, name)
+          return result(entry, "incomplete", "missing #{function} for #{name}") if bindings.empty?
+          return result(entry, "conflicting", "ambiguous #{function} for #{name}") unless bindings.length == 1 && @document.nodes.include?(bindings.first)
+        end
+      end
+      entry.requires.each do |dependency|
+        check = inspect(Modules.fetch(dependency))
+        return result(entry, "incomplete", "prerequisite #{dependency}: #{check.state}") unless check.state == "installed"
+      end
+      return result(entry, "incomplete", "missing README entry") unless recorded?(key)
+      result(entry, "installed", "required files and structural bindings present")
+    rescue CMake::AST::ParseError => error
+      result(entry, "conflicting", error.message)
+    end
+
+    def inspect_catch2(entry)
+      declarations = commands(:FetchContent_Declare, "catch2")
+      return result(entry, recorded?("catch2") ? "incomplete" : "available", "missing declaration") if declarations.empty?
+      return result(entry, "conflicting", "ambiguous Catch2 declaration") unless declarations.length == 1 && @document.nodes.include?(declarations.first)
+      args = declarations.first.arguments.map(&:raw)
+      return result(entry, "conflicting", "unexpected Catch2 repository") unless args.include?('"https://github.com/catchorg/Catch2.git"')
+      return result(entry, "outdated", "expected v3.5.2") unless args.include?('"v3.5.2"')
+      return result(entry, "incomplete", "missing test integration") unless file?("tests/smoke.cpp") &&
+        linked?("#{@project.name}_smoke", "Catch2::Catch2WithMain") && commands(:FetchContent_MakeAvailable, "catch2").length == 1
+      return result(entry, "incomplete", "missing README entry") unless recorded?("catch2")
+      result(entry, "installed", "v3.5.2")
+    end
+  end
+end

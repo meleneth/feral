@@ -46,3 +46,7 @@ All project actions (including build, test, run, activation and checks) require 
 ## Module catalog
 
 `feral modules` lists built-in modules and dependency recipes; `feral modules --cpp` filters by supported language. `feral module info tracy` shows the installation command, target scope, prerequisites and usage. These are read-only catalog queries and do not require a project or clean Git state. `feral use quality`, `feral use docker`, and `feral use gitlab` are aliases for the existing explicit commands. Standalone Ruby, Python and Vue templates include their native tools but do not yet support separately installable modules. The registry is the dispatch boundary for C++ installations; existing transaction-aware editors retain ownership of writes and README entries.
+
+## Inspecting installed modules
+
+`feral module status` reports the supported catalog against the current project. `feral module doctor tracy --target simulation` checks a specific consumer. Inspection is read-only, works on dirty trees, and never runs CMake, downloads dependencies or repairs files. States are available, installed, incomplete, conflicting, outdated (recognized recipe with differing pin), prerequisite (installed dependency without the selected target binding), and unsupported. Doctor fails on states other than installed or available. These are static checks, not a substitute for a configured build or runtime tests.
