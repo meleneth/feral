@@ -1,13 +1,8 @@
-require_relative "cmake_inventory"
-require_relative "cmake_interrogation"
+require_relative "dashboard_screens"
 
 module Feral
   # Static by default; CMake evaluation requires an explicit action.
   class ProjectDashboard
-    MANIFESTS = {
-      "cpp" => %w[CMakeLists.txt], "ruby" => %w[Gemfile],
-      "python" => %w[pyproject.toml], "vue" => %w[package.json]
-    }.freeze
     COLORS = { title: "5fcde4", good: "99e550", warning: "fbf236",
                error: "ac3232", muted: "9badb7", text: "cbdbfc" }.freeze
 
@@ -15,6 +10,7 @@ module Feral
       @context, @out, @input = context, out, input
       @project = context.project
       @prompt = prompt
+      reset_screen
     end
 
     def run
@@ -30,16 +26,19 @@ module Feral
           { name: "Refresh project", value: :refresh },
           { name: "Quit", value: :quit }
         ]
-        choices.insert(1, { name: "Inspect CMake build system", value: :cmake }) if @project.language == "cpp"
+        actions = @screen.actions(@prompt)
+        actions.each_key { |name| choices.insert(1, { name: name, value: name }) }
+        choices.insert(1, { name: "Switch configuration", value: :configuration }) if @project.configurations.size > 1
         case @prompt.select("Project dashboard", choices)
         when :modules then browse_modules
-        when :cmake then browse_cmake
+        when :configuration then switch_configuration
         when :refresh
-          @evaluated = nil
           project = Project.new(@project.path)
           @context = Invocation.new(project: project, configuration: project.active, command: "status")
           @project = project
+          reset_screen
         when :quit, nil then return 0
+        else actions.fetch(selected).call
         end
         render
       end
@@ -49,22 +48,12 @@ module Feral
 
     def render
       @out.puts paint("FERAL / #{@project.name}", :title)
-      @out.puts "Language: #{@project.language}  |  Manifest schema: 1"
+      @out.puts "Language: #{@project.language}  |  Manifest schema: #{@project.metadata.fetch("schema")}"
       @out.puts "Root: #{@project.root}"
       @out.puts "Context: #{@context.platform}/#{@context.configuration}"
-      @out.puts "Build directory: #{@context.build_dir}" if @project.language == "cpp"
       @out.puts "Git: #{git_state}"
-      MANIFESTS.fetch(@project.language).each { |path| show_file(path) }
       %w[Dockerfile .gitlab-ci.yml].each { |path| show_file(path, optional: true) }
-      if @project.language == "cpp"
-        @inventory = CMakeInventory.new(@project.root)
-        @out.puts "CMake static inventory: #{@inventory.files.size} files, #{@inventory.dependencies.size} dependency mentions, #{@inventory.targets.size} target declarations"
-        @inventory.dependencies.group_by(&:kind).each do |kind, entries|
-          @out.puts "  #{kind}: #{entries.map(&:name).uniq.join(', ')}"
-        end
-        @inventory.errors.each { |error| @out.puts paint(error, :warning) }
-        @out.puts(@evaluated ? "Evaluated snapshot: #{@evaluated.targets.size} targets (#{@evaluated.name})" : "Evaluated snapshot: not requested")
-      end
+      @screen.render
       results = capabilities
       if results.empty?
         @out.puts "No registered capabilities for this language"
@@ -87,60 +76,19 @@ module Feral
 
     private
 
-    def browse_cmake
-      inventory = @inventory || CMakeInventory.new(@project.root)
-      groups = { "Dependencies" => inventory.dependencies, "Targets" => inventory.targets,
-                 "Link declarations" => inventory.links, "All recognized commands" => inventory.entries }
-      loop do
-        choices = groups.keys + ["Interrogate CMake (configure)"]
-        choices << "Evaluated targets" if @evaluated
-        selected = @prompt.select("CMake inventory", choices + ["Back"])
-        return if selected.nil? || selected == "Back"
-        if selected == "Interrogate CMake (configure)"
-          interrogate_cmake
-          next
-        elsif selected == "Evaluated targets"
-          browse_evaluated
-          next
-        end
-        groups.fetch(selected).each do |entry|
-          suffix = entry.nested ? " [nested]" : ""
-          @out.puts paint("#{entry.kind}: #{entry.name}#{suffix}", :title)
-          @out.puts "  #{entry.arguments.join(' ')}" unless entry.arguments.empty?
-          @out.puts "  Source: #{entry.source}"
-        end
-      end
+    def reset_screen
+      @screen = DashboardScreens.fetch(@project.language).new(@context, out: @out, paint: method(:paint))
     end
 
-    def interrogate_cmake
-      return unless @prompt.yes?("Run CMake in #{@context.build_dir}? Project code may execute and dependencies may download.", default: false)
-      @evaluated = nil
-      @out.puts "Configuring #{@context.configuration}..."
-      @evaluated = CMakeInterrogation.new(@context).run
-      @out.puts paint("Evaluated #{@evaluated.targets.size} targets", :good)
-      browse_evaluated
-    rescue Error, SystemCallError, CMake::AST::FileAPI::Error => error
+    def switch_configuration
+      selected = @prompt.select("Select configuration", @project.configurations + ["Back"])
+      return if selected.nil? || selected == "Back"
+      GitRepository.new(@project.root).assert_clean!
+      @project.activate(selected)
+      @context = Invocation.new(project: @project, configuration: selected, command: "status")
+      reset_screen
+    rescue Error, SystemCallError => error
       @out.puts paint(error.message, :error)
-    end
-
-    def browse_evaluated
-      loop do
-        choices = @evaluated.targets.map { |target| { name: "#{target.name} (#{target.type})", value: target.id } }
-        choices << { name: "Back", value: :back }
-        selected = @prompt.select("Evaluated targets / #{@evaluated.name}", choices, per_page: 12)
-        return if selected.nil? || selected == :back
-        target = @evaluated.target_by_id(selected)
-        @out.puts paint("#{target.name} / #{target.type}", :title)
-        @out.puts "Target dependencies:"
-        target.dependency_ids.each do |id|
-          dependency = @evaluated.targets.find { |candidate| candidate.id == id }
-          @out.puts "  #{dependency ? dependency.name : id}"
-        end
-        @out.puts "Sources:"
-        target.sources.each { |source| @out.puts "  #{source}" }
-        @out.puts "Artifacts:"
-        target.artifacts.each { |artifact| @out.puts "  #{artifact}" }
-      end
     end
 
     def browse_modules
