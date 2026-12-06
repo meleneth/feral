@@ -1,56 +1,346 @@
 # Feral
 
-Convention-driven C++ project tooling. Cast (CMake::AST) owns CMake syntax. Feral owns project context, generators and build orchestration.
+**Opinionated project lifecycle tooling, without build-time captivity.**
 
-## Development
+Feral generates, extends and maintains C++, Ruby, Python and Vue projects using their native toolchains. Start with a working scaffold, add capabilities with short commands, and let Feral record each logical change in Git alongside its documentation.
 
-Ruby 3.2+, CMake 3.24+, C++ compiler, Git. Run `bundle install`, then `bundle exec rake`. GitLab CI only. Cast is pinned to the verified Git revision in the development Gemfile; neither gem is assumed published.
+Generated projects do not need Feral or Cast to build. The native build files are the source of truth.
+
+> Development status: early-stage implementation. Linux desktop C++ is the primary target; standalone Ruby, Python and Vue adapters are implemented. Full end-to-end verification of the current feature set is still outstanding.
+
+## Getting started
+
+Feral requires Ruby 3.2+, Bundler and Git with a configured author identity. Install the native toolchain for the language you intend to use.
+
+Neither Feral nor its Cast dependency is assumed to be published. For now, use the source checkout:
 
 ```sh
-bundle exec feral new example
+git clone https://github.com/meleneth/feral.git
+cd feral
+bundle install
+export FERAL_HOME="$PWD"
+```
+
+For project commands, the executable must retain the caller's working directory. A convenient source-checkout wrapper in bash or zsh is:
+
+```sh
+feral() (
+  export BUNDLE_GEMFILE="$FERAL_HOME/Gemfile"
+  bundle exec ruby -I"$FERAL_HOME/lib" "$FERAL_HOME/exe/feral" "$@"
+)
+feral_bare() (
+  export BUNDLE_GEMFILE="$FERAL_HOME/Gemfile"
+  bundle exec ruby -I"$FERAL_HOME/lib" "$FERAL_HOME/exe/feral_bare" "$@"
+)
+```
+
+The wrappers above expose the source checkout for development. For Ruby projects in particular, invoking their own Bundler toolchain from a Feral Bundler environment may require environment isolation; that integration is not yet verified.
+
+### First C++ project
+
+Install CMake 3.24+ and a C++20 compiler.
+
+```sh
+feral new example --cpp
 cd example
-# From an installed Feral environment:
-feral status
 feral build
 feral test
 feral run
-feral activate release
-feral explain build
-feral_bare build --project /absolute/path/example/Feralfile --configuration release
 ```
 
-The initial slice supports Linux desktop, debug and release configurations, C++20, strict GNU/Clang warnings and a dependency-free CTest smoke executable. Catch2, named platform profiles, Zsh integration, project mutation generators, WASM and Android are follow-up work. Feralfile is strict JSON metadata, not executable Ruby. Generated CMake remains canonical. Bare mode requires explicit absolute project/destination paths and configuration, and does not read ambient Feral context. Toolchain and subprocess environment hermeticity are separate future policies.
+The generated project includes CMake, a C++20 executable, a CTest smoke test, strict GNU/Clang warnings, a compilation database, Git and a README. C++ is the default language if none is specified.
 
-## Dependency recipes
+Without Feral, the same project can be built using:
 
-`feral use entt --target simulation` attaches a recipe to a selected target; without `--target` it attaches to the application. `feral use manyfold` loads build functions rather than linking an application library. `sdl_ttf` ensures SDL3 is installed first. SDL3 and SDL_ttf recipes use static SDL and vendored FreeType for the initial desktop-oriented integration. Ozz is an independent runtime recipe; when using Manyfold's animation runtime, prefer its own Ozz integration instead of adding a second Ozz checkout. Browser and Android graphics builds remain unverified.
+```sh
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/native
+ctest --test-dir build/native --output-on-failure
+./build/native/example
+```
+
+## Language adapters
+
+Create each project in its own directory:
+
+```sh
+feral new service --ruby
+feral new analytics --python
+feral new dashboard --vue
+```
+
+Inside each project, run `feral configure` to resolve dependencies and record its native lockfile, then use the common lifecycle commands.
+
+| Capability | C++ | Ruby | Python | Vue |
+|---|---|---|---|---|
+| Native tooling | CMake 3.24+, C++20 | Ruby 3.2+, Bundler | Python 3.11+, uv | Node.js, pnpm, Vite |
+| Build | CMake | Bundler dependency check | uv build | Vite + vue-tsc |
+| Test | CTest / optional Catch2 | RSpec | pytest | Vitest |
+| Coverage | Optional gcovr | SimpleCov | pytest-cov | V8 coverage |
+| Format | Optional clang-format | RuboCop Layout | Ruff | Prettier |
+| Lint | Optional clang-tidy | RuboCop | Ruff + mypy | ESLint |
+| Run | Native executable | app.rb | application module | Vite on port 12333 |
+| Lockfile | Recipe revision pins | Gemfile.lock | uv.lock | pnpm-lock.yaml |
+
+Ruby, Python and Vue include their engineering tools at bootstrap. Separately installable modules and the structural generators currently target C++ only. Python execution uses locked dependency resolution after configuration. Mixed-language components within one Feral project are planned.
+
+## Example: a Fairlanes-style foundation
+
+The following is an example of composing a C++ game-oriented project. It is a scaffold, not a game engine or a verified complete Fairlanes port.
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+feral new adventure
+cd adventure
+
+feral library simulation
+feral library presentation
+
+feral use entt --target simulation
+feral use sml --target simulation
+feral use eventpp --target simulation
+feral use json --target simulation
+feral use fmt
+feral use sdl3 --target presentation
+feral use sdl_ttf --target presentation
+feral use catch2
+
+feral link adventure simulation
+feral link adventure presentation
+
+feral codegen skills --target simulation
+feral assets models --target presentation
+
+feral use tracy --target simulation
+feral use tracy --target presentation
+feral use quality
+feral use coverage
+feral use clang-format
+feral use clang-tidy
+feral use docker
+feral use gitlab
+feral use deb
+
+feral activate desktop
+feral build
+feral test
+```
+
+A smaller runnable-script example is in [examples/fairlanes-foundation.sh](examples/fairlanes-foundation.sh). The full graphics and asset integration has not yet been verified end to end. Generated application code still starts as a console scaffold; installing SDL does not create an SDL application loop.
+
+## Modules and recipes
+
+Modules install development capabilities. Recipes capture the acquisition, build configuration and exported targets of external libraries. Both are discoverable through the same registry.
+
+```sh
+feral modules
+feral modules --cpp
+feral module info tracy
+feral use tracy --target simulation
+feral module status
+feral module doctor tracy --target simulation
+```
+
+| Module | Scope | Purpose |
+|---|---|---|
+| quality | Project | Strict compiler diagnostics and sanitizer profiles |
+| coverage | Project | Native GCC/gcovr coverage |
+| clang-format | Project | Formatting and format verification |
+| clang-tidy | Project | Compilation-database-based linting |
+| catch2 | Project | Catch2 3.5.2 and CTest integration |
+| tracy | Target | Opt-in performance profiling |
+| manyfold | Project | Offline asset cooking and embedding |
+| docker | Project | Debian Bookworm build environment |
+| gitlab | Project | Debug, release, sanitizer and lint CI matrix |
+| deb | Project | CPack Debian binary packaging |
+
+| Dependency recipe | Exported target |
+|---|---|
+| entt | EnTT::EnTT |
+| sml | Boost::sml |
+| eventpp | eventpp::eventpp |
+| json | nlohmann_json::nlohmann_json |
+| fmt | fmt::fmt |
+| sdl3 | SDL3::SDL3 |
+| sdl_ttf | SDL3_ttf::SDL3_ttf |
+| ozz | ozz_animation |
+
+Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed; the prerequisite gets its own commit. SDL uses a static desktop-oriented configuration with vendored FreeType for TTF. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
+
+For dependencies without a recipe, use `feral dependency OWNER/REPO@REVISION` followed by `feral link TARGET DEPENDENCY`. Prefer immutable commit pins when reproducibility matters.
+
+### Inspecting installations
+
+`module status` reports structural state; `module doctor` returns nonzero for states other than installed or available.
+
+| State | Meaning |
+|---|---|
+| available | Not installed |
+| installed | Expected static configuration and documentation present |
+| prerequisite | Present but not attached to the selected target |
+| incomplete | Missing required configuration, files or documentation |
+| conflicting | Ambiguous or incompatible configuration |
+| outdated | Revision differs from the catalog pin, not necessarily older |
+| unsupported | Wrong project language |
+
+Inspection is read-only: it neither runs CMake nor downloads or repairs anything. Target-scoped inspection defaults to the primary executable; use --target for other consumers. These checks do not prove that a module builds or functions at runtime.
 
 ## Generated content
 
-`feral codegen skills --target simulation` scaffolds a small Ruby catalog DSL and a deterministic C++ header generator with explicit CMake OUTPUT, DEPENDS, host Ruby discovery and consumer target dependencies. Authored files are preserved on repeat invocation. The DSL is executable Ruby and must be trusted. `feral assets models --target presentation` installs Manyfold, creates a sample triangle asset, links the generated index and embeds the cooked bundle with an explicit producer. Manyfold currently supports Linux/Android native object embedding, not browser packaging; do not assume this recipe works on WASM. Each invocation creates one named content pipeline for one consumer.
+```sh
+feral codegen skills --target simulation
+feral assets models --target presentation
+```
 
-## Tracy profiling
+Codegen creates `content/skills.rb` and `tools/generate_skills.rb` with explicit CMake inputs, outputs, host Ruby discovery and target dependencies. The starter Ruby DSL emits deterministic C++ headers in the build directory; authored content is preserved on repetition. Ruby DSL files are executable code and must be trusted.
 
-`feral use tracy --target simulation` installs the profiling module and a stable `feral/profile.hpp` instrumentation interface for that target. Repeat for other consumers. `feral activate desktop-tracy` selects a separate RelWithDebInfo build with Tracy enabled; normal fresh build directories default to no Tracy dependency or instrumentation. The client is pinned to Tracy v0.13.1, on-demand capture, localhost-only discovery/connection policy, and no system tracing. Browser profiling is explicitly unsupported. The profiler GUI is not installed by Feral. Use `feral build` then `feral run` and attach a matching Tracy profiler separately.
+Assets installs Manyfold and scaffolds a sample triangle mesh with an asset declaration. The generated CMake cooks the assets, links the typed index and embeds the bundle using an explicit producer dependency. Native embedding currently targets Linux/Android, not WASM. Android integration remains unverified.
 
-## Native coverage and source tools
+## Development contexts
 
-Install independently using `feral use coverage`, `feral use clang-format`, `feral use clang-tidy`. The GCC/gcovr coverage module instruments first-party targets in a separate `desktop-coverage` build and runs CTest before producing HTML and Cobertura XML under `build/desktop/desktop-coverage/coverage/`. Counters are reset before each run. Source filters include src/ and include/ only. `feral format` modifies source; `feral format-check` and `feral lint` are non-mutating checks. All three have equivalent CMake targets. `feral check` includes installed source checks before tests. Source tools require host Ruby and their respective clang tools; ordinary configure does not require them. Existing generated Docker/CI files are preserved and may need manual package updates.
+```sh
+feral activate desktop
+feral status
+feral build
+feral activate desktop-asan
+feral test
+```
 
-## Generated project history
+| Context | Purpose |
+|---|---|
+| debug / desktop | Native Debug |
+| release | Native Release |
+| desktop-asan | AddressSanitizer |
+| desktop-ubsan | UndefinedBehaviorSanitizer |
+| desktop-tsan | ThreadSanitizer |
+| desktop-lint | clang-tidy during compilation |
+| desktop-coverage | GCC coverage instrumentation |
+| desktop-tracy | RelWithDebInfo with Tracy |
+| browser | Emscripten configuration prefix; partial |
+| android | Reserved profile; configuration explicitly unsupported |
 
-Feral initializes Git at bootstrap and commits each documented generator operation separately. Generator and formatting operations require a clean working tree. `feral configure` for Ruby, Python and Vue records the native dependency lockfile in its own commit when it changes. `feral format` commits first-party formatting only; repeated unchanged operations do not create commits. Python execution uses `uv run --locked`, requiring initial configuration. Local build products and activation state are not committed. Do not edit files concurrently with Feral. Existing project READMEs retain authored content outside the managed capability section.
+Build directories are isolated by platform and profile under `build/<platform>/<profile>/`. Sanitizer and lint profiles require the quality module; coverage and Tracy require their respective modules. Ruby, Python and Vue have a single default context today.
 
-All project actions (including build, test, run, activation and checks) require a clean repository at CLI dispatch. `status` and `explain` are exempt; `new` requires a nonexistent destination and bootstraps its own repository. Staging accepts explicit regular-file paths only, including bootstrap, and uses literal Git pathspecs. No broad staging fallback exists.
+### Coverage, formatting and lint
 
-## Module catalog
+```sh
+feral use coverage
+feral use clang-format
+feral use clang-tidy
+feral coverage
+feral format
+feral format-check
+feral lint
+```
 
-`feral modules` lists built-in modules and dependency recipes; `feral modules --cpp` filters by supported language. `feral module info tracy` shows the installation command, target scope, prerequisites and usage. These are read-only catalog queries and do not require a project or clean Git state. `feral use quality`, `feral use docker`, and `feral use gitlab` are aliases for the existing explicit commands. Standalone Ruby, Python and Vue templates include their native tools but do not yet support separately installable modules. The registry is the dispatch boundary for C++ installations; existing transaction-aware editors retain ownership of writes and README entries.
+C++ coverage requires native GCC and gcovr. It resets counters, runs CTest, and emits HTML and Cobertura XML in `build/desktop/desktop-coverage/coverage/`. Reports filter to src/ and include/. Formatting and lint operate on first-party sources; lint uses the compilation database. The CMake targets format, format-check, lint and coverage are available independently of Feral (coverage requires an instrumented configuration). Source tooling uses host Ruby and the corresponding installed tools.
 
-## Inspecting installed modules
+### Tracy
 
-`feral module status` reports the supported catalog against the current project. `feral module doctor tracy --target simulation` checks a specific consumer. Inspection is read-only, works on dirty trees, and never runs CMake, downloads dependencies or repairs files. States are available, installed, incomplete, conflicting, outdated (recognized recipe with differing pin), prerequisite (installed dependency without the selected target binding), and unsupported. Doctor fails on states other than installed or available. These are static checks, not a substitute for a configured build or runtime tests.
+```sh
+feral use tracy --target simulation
+feral activate desktop-tracy
+feral run
+```
 
-## Debian packages
+Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_FRAME() and FERAL_PLOT(name, value). The module pins Tracy v0.13.1, enables on-demand localhost-only profiling, disables broadcast and system tracing, and defaults to no client dependency in ordinary fresh builds. Browser profiling is unsupported. Install and attach a matching Tracy GUI separately.
 
-`feral use deb` installs CPack-based binary packaging for the primary C++ executable. Edit and commit `packaging/debian/metadata.cmake` (especially maintainer and version), then run `feral package`. This uses the native release build and writes `.deb` artifacts under `build/desktop/release/packages/`. The generated CMake target `deb` is usable without Feral. Requires Linux, CPack, dpkg and dpkg-dev; runtime shared-library dependencies are inferred by dpkg-shlibdeps. No package is installed or published automatically. Other runtime files and licenses require project-specific install rules and metadata.
+## Debian packaging
+
+```sh
+feral use deb
+```
+
+Edit `packaging/debian/metadata.cmake` to set the version, maintainer, description and any extra dependencies. Commit those edits before continuing:
+
+```sh
+git add -- packaging/debian/metadata.cmake
+git commit -m "Set Debian package metadata"
+feral package
+```
+
+Packages are generated under `build/desktop/release/packages/` using CPack, dpkg and dpkg-dev. The primary executable is installed under /usr/bin in the package; runtime shared-library dependencies are inferred through dpkg-shlibdeps. Add project-specific licenses and runtime assets through CMake install rules with COMPONENT feral_runtime.
+
+Without Feral:
+
+```sh
+cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release --target deb
+```
+
+This is native Debian binary packaging, not source packaging or archive submission. Nothing is installed or published automatically.
+
+## Command reference
+
+Commands are prefixed with feral unless otherwise noted.
+
+| Command | Purpose |
+|---|---|
+| new NAME [--cpp\|--ruby\|--python\|--vue] [--destination PATH] | Bootstrap a new repository |
+| status | Show resolved project and context |
+| activate PROFILE | Persist local active context |
+| explain COMMAND | Print equivalent explicit invocation for a lifecycle command |
+| configure | Configure native tooling / resolve dependencies |
+| build, test, run | Native lifecycle |
+| clean | C++ build cleanup |
+| coverage | Coverage report |
+| format | Apply formatting and commit changes |
+| format-check, lint | Non-mutating source checks |
+| check | Language-specific checks and tests |
+| package | Native C++ Debian package |
+| modules [--cpp\|--ruby\|--python\|--vue] | List available modules and recipes |
+| module info NAME | Catalog details |
+| module status [NAME] [--target TARGET] | Inspect project installation |
+| module doctor [NAME] [--target TARGET] | Validate project installation |
+| use NAME [--target TARGET] | Install a module or recipe |
+| library NAME | Generate a static C++ library |
+| dependency OWNER/REPO@REVISION | Add a FetchContent dependency |
+| link TARGET DEPENDENCY | Link a target privately |
+| codegen NAME [--target TARGET] | Create a Ruby generation pipeline |
+| assets NAME [--target TARGET] | Create a Manyfold asset pipeline |
+| quality strict | Alias for use quality |
+| catch2 | Alias for use catch2 |
+| docker | Alias for use docker |
+| ci gitlab | Alias for use gitlab |
+
+Project operations accept --project PATH and --configuration NAME where applicable. Project discovery walks upward from the working directory. Explicit options take precedence over FERAL_PROJECT and FERAL_CONFIGURATION, followed by project discovery and persisted activation.
+
+For CI and scripts, feral_bare requires an absolute project path and explicit configuration, bypassing ambient Feral context:
+
+```sh
+feral_bare build --project /absolute/path/example/Feralfile --configuration release
+```
+
+Bare new requires an absolute --destination. Activation is unavailable in bare mode. Bare mode isolates Feral context resolution, not the entire subprocess environment or toolchain.
+
+## Git and idempotency
+
+- Bootstrap initializes main and commits all generated files as one logical unit.
+- Every project action checks for a clean Git working tree before execution, including builds and tests. Read-only inspection commands are exempt.
+- Generators record exact file mutations, stage explicit literal file paths only, and commit each logical change with its README entry. No broad staging.
+- Prerequisites are separate commits when independently installed. No unrelated capabilities in a single commit.
+- Repeating an already satisfied generator should produce no file changes and no commit.
+- Formatting and native lockfile resolution have their own commit boundaries.
+- Conflicting configuration should fail rather than overwrite authored work.
+- Local activation and build output are ignored. No automatic stash, push or repository-wide destructive rollback.
+
+Use your normal Git identity. Commit your own work before invoking Feral actions. Do not edit files concurrently with Feral: its repository-local lock only coordinates cooperating operations, and recovery is limited to recorded file writes.
+
+## Architecture and non-goals
+
+Feral resolves command intent into an explicit invocation context, selects a native language adapter, and dispatches module installations through a registry. C++ generators use [Cast (CMake::AST)](https://github.com/meleneth/cast) for structural CMake editing and the CMake File API for evaluated target checks. The Feralfile is JSON metadata, not executable Ruby. Mutation transactions record generated paths and maintain README capability entries before committing.
+
+Feral is not a replacement compiler, build system, package manager, IDE or game engine. Generated projects retain ordinary native manifests, build files and tools. Feral and Cast are generation-time dependencies only; optional capabilities may introduce native build dependencies such as Ruby or Manyfold.
+
+## Development and limitations
+
+```sh
+bundle install
+bundle exec rake
+```
+
+The development Gemfile pins Cast to a specific revision. RSpec and SimpleCov are included. A Debian-based Dockerfile and GitLab CI configuration are provided; GitHub Actions are not used.
+
+The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser packaging/run support, Android NDK/Gradle/APK lifecycle, graphical scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
