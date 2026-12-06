@@ -95,7 +95,9 @@ module Feral
       elsif command == "status"
         out.puts "#{context.project.name} #{context.platform}/#{context.configuration}"
       else
-        Languages.fetch(context.project.language).execute(context, command)
+        Languages::Mutations.execute(context, command) do
+          Languages.fetch(context.project.language).execute(context, command)
+        end
       end
       0
     rescue Error, OptionParser::ParseError, SystemCallError, CMake::AST::EditError, CMake::AST::ParseError, CMake::AST::FileAPI::Error, CMake::AST::Verification::Error => error

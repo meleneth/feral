@@ -62,6 +62,34 @@ module Feral
       end
     end
 
+    # External tools have a bounded write contract. Snapshot only declared
+    # paths before execution; record their resulting bytes even on failure.
+    def tool_transaction(message, allowed:)
+      changes = {}
+      transaction(message, changes: changes) do
+        candidates = allowed.call.map { |path| File.expand_path(path, @root) }.uniq
+        originals = candidates.to_h do |path|
+          relative(path)
+          raise Error, "unsafe tool path: #{path}" if File.symlink?(path) ||
+            (File.exist?(path) && (!File.file?(path) || File.realpath(path) != path))
+          [path, File.file?(path) ? File.binread(path) : nil]
+        end
+        begin
+          yield
+        ensure
+          originals.each do |path, original|
+            next unless File.file?(path) && !File.symlink?(path) && File.realpath(path) == path
+            current = File.binread(path)
+            changes[path] = [original, current] unless current == original
+          end
+        end
+      end
+    end
+
+    def tracked_files
+      git("ls-files", "-z").split("\0")
+    end
+
     private
 
     def relative(path)

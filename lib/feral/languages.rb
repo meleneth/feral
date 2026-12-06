@@ -1,5 +1,31 @@
 module Feral
   module Languages
+    module Mutations
+      LOCKFILES = {"ruby"=>"Gemfile.lock", "python"=>"uv.lock", "vue"=>"pnpm-lock.yaml"}.freeze
+
+      def self.execute(context, command)
+        repository = GitRepository.new(context.project.root)
+        language = context.project.language
+        if command == "format"
+          allowed = -> do
+            repository.tracked_files.select do |path|
+              case language
+              when "cpp" then path.match?(/\A(?:src|include|tests)\/.+\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx)\z/)
+              when "ruby" then path.match?(/\A(?:lib|spec)\/.+\.rb\z/) || path == "app.rb" || path == "Gemfile"
+              when "python" then path.match?(/\A(?:src|tests)\/.+\.py\z/)
+              when "vue" then path.match?(/\A(?:src|tests)\/.+\.(?:ts|js|vue|css|json)\z/)
+              end
+            end
+          end
+          repository.tool_transaction("Format #{language} source", allowed: allowed) { yield }
+        elsif command == "configure" && LOCKFILES.key?(language)
+          repository.tool_transaction("Resolve #{language} dependencies", allowed: -> { [LOCKFILES.fetch(language)] }) { yield }
+        else
+          yield
+        end
+      end
+    end
+
     class Adapter
       def initialize(commands, &template)
         @commands, @template = commands.freeze, template
@@ -36,7 +62,7 @@ module Feral
       "test" => [%w[bundle exec rspec]],
       "coverage" => [%w[bundle exec rspec]],
       "run" => [%w[bundle exec ruby app.rb]],
-      "format" => [%w[bundle exec rubocop -a]],
+      "format" => [%w[bundle exec rubocop -a --only Layout app.rb lib spec Gemfile]],
       "format-check" => [%w[bundle exec rubocop --lint], %w[bundle exec rubocop --only Layout]],
       "lint" => [%w[bundle exec rubocop]],
       "check" => [%w[bundle exec rubocop], %w[bundle exec rspec]]
@@ -54,14 +80,14 @@ module Feral
 
     PYTHON = Adapter.new({
       "configure" => [%w[uv sync]],
-      "build" => [%w[uv build]],
-      "test" => [%w[uv run pytest]],
-      "coverage" => [%w[uv run pytest --cov=application --cov-report=term-missing --cov-report=html]],
-      "run" => [%w[uv run python -m application]],
-      "format" => [%w[uv run ruff format]],
-      "format-check" => [%w[uv run ruff format --check]],
-      "lint" => [%w[uv run ruff check], %w[uv run mypy src]],
-      "check" => [%w[uv run ruff format --check], %w[uv run ruff check], %w[uv run mypy src], %w[uv run pytest]]
+      "build" => [%w[uv build --no-sources]],
+      "test" => [%w[uv run --locked pytest]],
+      "coverage" => [%w[uv run --locked pytest --cov=application --cov-report=term-missing --cov-report=html]],
+      "run" => [%w[uv run --locked python -m application]],
+      "format" => [%w[uv run --locked ruff format src tests]],
+      "format-check" => [%w[uv run --locked ruff format --check]],
+      "lint" => [%w[uv run --locked ruff check], %w[uv run --locked mypy src]],
+      "check" => [%w[uv run --locked ruff format --check], %w[uv run --locked ruff check], %w[uv run --locked mypy src], %w[uv run --locked pytest]]
     }) do |name|
       {
         "pyproject.toml" => <<~TOML,
