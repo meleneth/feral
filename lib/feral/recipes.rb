@@ -41,6 +41,18 @@ module Feral
         if existing.any?
           expected = statements.map { |source| CMake::AST.parse(source).nodes.first.to_source }
           actual = document.nodes.reject { |node| node.is_a?(CMake::AST::Token) && node.trivia? }.map(&:to_source)
+          # Upgrade only the exact legacy SDL_ttf recipe, preserving authored policies.
+          if name == "sdl_ttf" && existing.length == 1 &&
+             !actual.each_cons(expected.length).any? { |group| group == expected }
+            nodes = document.nodes.reject { |node| node.is_a?(CMake::AST::Token) && node.trivia? }
+            legacy = expected.drop(1)
+            index = actual.each_cons(legacy.length).find_index { |group| group == legacy }
+            policies = document.commands(:set).select { |command| command.arguments.first&.raw == "BUILD_SHARED_LIBS" }
+            if index && policies.empty?
+              document.insert_before(nodes.fetch(index), statements.first)
+              return
+            end
+          end
           unless existing.length == 1 && actual.each_cons(expected.length).any? { |group| group == expected }
             raise Error, "conflicting or incomplete recipe #{name}"
           end
@@ -72,7 +84,7 @@ module Feral
       "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}),
       "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"}),
       "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3", options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
-      "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
+      "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"BUILD_SHARED_LIBS"=>"OFF", "SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
       "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
       "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
     }.freeze
