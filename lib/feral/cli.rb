@@ -1,0 +1,58 @@
+module Feral
+  class CLI
+    COMMANDS = %w[status configure build test run clean].freeze
+
+    def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
+      args = argv.dup
+      bare = File.basename(program) == "feral_bare"
+      command = args.shift
+      options = {}
+      parser = OptionParser.new do |p|
+        p.on("--project PATH") { |v| options[:project] = v }
+        p.on("--configuration NAME") { |v| options[:configuration] = v }
+        p.on("--destination PATH") { |v| options[:destination] = v }
+      end
+      parser.parse!(args)
+      if command == "new"
+        raise Error, "usage: new NAME [--destination PATH]" unless args.length == 1 && (options.keys - [:destination]).empty?
+        destination = options[:destination]
+        if bare
+          raise Error, "absolute --destination required in bare mode" unless destination && Pathname.new(destination).absolute?
+        else
+          destination = File.expand_path(destination || args.first, cwd)
+        end
+        out.puts Generator.new.create(args.first, destination)
+        return 0
+      end
+      resolver = bare ? Context::ExplicitResolver.new : Context::AmbientResolver.new(cwd: cwd, env: env)
+      if command == "activate"
+        raise Error, "activate is unavailable in bare mode" if bare
+        raise Error, "usage: activate debug|release" unless args.length == 1 && (options.keys - [:project]).empty?
+        context = resolver.resolve(command, options.merge(configuration: args.first))
+        context.project.activate(context.configuration)
+        out.puts context.configuration
+        return 0
+      end
+      if command == "explain"
+        raise Error, "usage: explain COMMAND" unless args.length == 1 && COMMANDS.include?(args.first)
+        command = args.shift
+        explain = true
+      end
+      unless COMMANDS.include?(command) && args.empty? && (options.keys - [:project, :configuration]).empty?
+        raise Error, "usage: new|activate|status|configure|build|test|run|clean|explain"
+      end
+      context = resolver.resolve(command, options)
+      if explain
+        out.puts context.bare_argv.shelljoin
+      elsif command == "status"
+        out.puts "#{context.project.name} desktop/#{context.configuration}"
+      else
+        Lifecycle.new(context).public_send(command)
+      end
+      0
+    rescue Error, OptionParser::ParseError, SystemCallError, CMake::AST::FileAPI::Error, CMake::AST::Verification::Error => error
+      err.puts error.message
+      1
+    end
+  end
+end

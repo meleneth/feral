@@ -1,0 +1,9 @@
+image: ruby:3.3-bookworm
+stages: [test]
+spec:
+  stage: test
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends cmake g++ git
+    - bundle install
+    - bundle exec rake
+    - gem build feral.gemspec
