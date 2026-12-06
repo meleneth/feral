@@ -84,6 +84,30 @@ Inside each project, run `feral configure` to resolve dependencies and record it
 
 Ruby, Python and Vue include their engineering tools at bootstrap. Separately installable modules and the structural generators currently target C++ only. Python execution uses locked dependency resolution after configuration. Mixed-language components within one Feral project are planned.
 
+## Capability matrix
+
+Status describes implementation, not end-to-end verification. Partial means only the stated subset exists; planned means no implementation yet.
+
+| Capability | C++ | Ruby | Python | Vue |
+|---|---|---|---|---|
+| Native scaffold and lifecycle | Implemented | Implemented | Implemented | Implemented |
+| Schema 2 layout contract | Implemented | Implemented | Implemented | Implemented |
+| Configuration selection | Multiple profiles | Default only | Default only | Default only |
+| Language-specific dashboard | Implemented | Basic file inventory | Basic file inventory | Package and script inventory |
+| Static dependency inspection | CMake AST | Planned | Planned | package.json |
+| Evaluated interrogation | CMake File API | Planned | Planned | Planned |
+| Structural generators | Static libraries, links, recipes, generated content | Planned | Planned | Planned |
+| Framework-specific extensions | Planned | Rails planned | FastAPI planned | Planned |
+| Docker / GitLab generation | C++ modules | Planned | Planned | Planned |
+
+Update this matrix whenever a capability changes. The dashboard screen registry selects language-specific rendering and actions; it does not imply support for unimplemented operations.
+
+## Feralfile and dashboard
+
+New projects generate schema 2 JSON with the project identity, supported configurations, default configuration, dependency layout and build layout. Existing schema 1 files remain readable with adapter defaults supplied in memory. Layout contracts currently accept only the implemented adapter conventions; arbitrary directory or toolchain overrides are not supported. Native manifests remain authoritative for actual dependencies and targets. Active configuration is local in `.feral/active`, not committed metadata.
+
+Run `feral` with no arguments from a project or its subdirectories to open the dashboard (a static report on noninteractive output). The common shell displays identity, Git state and configuration. Language-specific screens supply their own layout and inspection views. C++ can explicitly interrogate CMake after confirmation; configuration may execute project code and download dependencies. No CMake invocation occurs on startup. Refresh or configuration changes discard evaluated snapshots.
+
 ## Example: a Fairlanes-style foundation
 
 The following is an example of composing a C++ game-oriented project. It is a scaffold, not a game engine or a verified complete Fairlanes port.
