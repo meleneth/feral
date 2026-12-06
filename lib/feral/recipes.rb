@@ -3,13 +3,15 @@ module Feral
     class Recipe
       attr_reader :name, :target
 
-      def initialize(name, repo, revision, target, header_dir: nil, options: {})
+      def initialize(name, repo, revision, target, header_dir: nil, options: {}, requires: [], submodules: nil, after: [])
         @name, @repo, @revision, @target = name, repo, revision, target
         @header_dir, @options = header_dir, options
+        @requires, @submodules, @after = requires, submodules, after
         freeze
       end
 
       def apply(document)
+        @requires.each { |dependency| Recipes.fetch(dependency).apply(document) }
         arg = CMake::AST::Argument
         content = "feral_#{name}"
         statements = []
@@ -20,6 +22,7 @@ module Feral
         # header-only recipes, preventing upstream examples/tests from being added.
         declaration = "FetchContent_Declare(#{content} GIT_REPOSITORY #{arg.literal("https://github.com/#{@repo}.git").to_source} GIT_TAG #{arg.literal(@revision).to_source}"
         declaration += " SOURCE_SUBDIR feral_header_only_no_cmake" if @header_dir
+        declaration += " GIT_SUBMODULES #{@submodules.join(' ')}" if @submodules
         statements << declaration + ")"
         statements << "FetchContent_MakeAvailable(#{content})"
         if @header_dir
@@ -29,14 +32,16 @@ module Feral
           statements << "add_library(#{target} ALIAS #{content}_headers)"
         end
 
+        statements.concat(@after)
+
         # A recipe owns its exact declaration sequence. Never silently replace
         # a conflicting version or a partial prior installation.
         existing = document.commands(:FetchContent_Declare).select do |command|
           command.arguments.first&.raw&.casecmp?(content)
         end
         if existing.any?
-          expected = statements.map { |source| CMake::AST.parse(source).commands.first.to_source }
-          actual = document.nodes.grep(CMake::AST::Command).map(&:to_source)
+          expected = statements.map { |source| CMake::AST.parse(source).nodes.first.to_source }
+          actual = document.nodes.reject { |node| node.is_a?(CMake::AST::Token) && node.trivia? }.map(&:to_source)
           unless existing.length == 1 && actual.each_cons(expected.length).any? { |group| group == expected }
             raise Error, "conflicting or incomplete recipe #{name}"
           end
@@ -66,7 +71,11 @@ module Feral
       "sml" => Recipe.new("sml", "boost-ext/sml", "v1.1.8", "Boost::sml", header_dir: "include"),
       "eventpp" => Recipe.new("eventpp", "wqking/eventpp", "v0.1.3", "eventpp::eventpp", header_dir: "include"),
       "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}),
-      "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"})
+      "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"}),
+      "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3", options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
+      "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
+      "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
+      "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
     }.freeze
 
     def self.fetch(name)

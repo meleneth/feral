@@ -11,6 +11,7 @@ module Feral
       parser = OptionParser.new do |p|
         p.on("--project PATH") { |v| options[:project] = v }
         p.on("--configuration NAME") { |v| options[:configuration] = v }
+        p.on("--target NAME") { |v| options[:target] = v }
         p.on("--destination PATH") { |v| options[:destination] = v }
       end
       parser.parse!(args)
@@ -35,13 +36,14 @@ module Feral
         return 0
       end
       if GENERATORS.include?(command)
-        raise Error, "unexpected options" unless (options.keys - [:project, :configuration]).empty?
+        allowed = [:project, :configuration] + (command == "use" ? [:target] : [])
+        raise Error, "unexpected options" unless (options.keys - allowed).empty?
         context = resolver.resolve(command, options)
         editor = ProjectEditor.new(context.project)
         case command
         when "use"
           raise Error, "usage: use RECIPE" unless args.length == 1
-          editor.use(args.first)
+          editor.use(args.first, target: options[:target])
         when "library"
           raise Error, "usage: library NAME" unless args.length == 1
           editor.library(args.first)

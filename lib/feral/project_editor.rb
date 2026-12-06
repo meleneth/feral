@@ -52,12 +52,19 @@ module Feral
       edit { |document| document.target(target).links.add(ARG.word(dependency)) }
     end
 
-    def use(name)
-      return catch2 if name == "catch2"
+    def use(name, target: nil)
+      if name == "catch2"
+        raise Error, "Catch2 recipe selects the smoke target" if target
+        return catch2
+      end
       recipe = Recipes.fetch(name)
       edit do |document|
         recipe.apply(document)
-        document.target(@project.name).links.add(ARG.word(recipe.target))
+        if recipe.target
+          document.target(target || @project.name).links.add(ARG.word(recipe.target))
+        elsif target
+          raise Error, "#{name} exposes build functions rather than a link target"
+        end
       end
     end
 

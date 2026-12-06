@@ -4,7 +4,7 @@ Convention-driven C++ project tooling. Cast (CMake::AST) owns CMake syntax. Fera
 
 ## Development
 
-Ruby 3.2+, CMake 3.20+, C++ compiler, Git. Run `bundle install`, then `bundle exec rake`. GitLab CI only. Cast is pinned to the verified Git revision in the development Gemfile; neither gem is assumed published.
+Ruby 3.2+, CMake 3.24+, C++ compiler, Git. Run `bundle install`, then `bundle exec rake`. GitLab CI only. Cast is pinned to the verified Git revision in the development Gemfile; neither gem is assumed published.
 
 ```sh
 bundle exec feral new example
@@ -20,3 +20,7 @@ feral_bare build --project /absolute/path/example/Feralfile --configuration rele
 ```
 
 The initial slice supports Linux desktop, debug and release configurations, C++20, strict GNU/Clang warnings and a dependency-free CTest smoke executable. Catch2, named platform profiles, Zsh integration, project mutation generators, WASM and Android are follow-up work. Feralfile is strict JSON metadata, not executable Ruby. Generated CMake remains canonical. Bare mode requires explicit absolute project/destination paths and configuration, and does not read ambient Feral context. Toolchain and subprocess environment hermeticity are separate future policies.
+
+## Dependency recipes
+
+`feral use entt --target simulation` attaches a recipe to a selected target; without `--target` it attaches to the application. `feral use manyfold` loads build functions rather than linking an application library. `sdl_ttf` ensures SDL3 is installed first. SDL3 and SDL_ttf recipes use static SDL and vendored FreeType for the initial desktop-oriented integration. Ozz is an independent runtime recipe; when using Manyfold's animation runtime, prefer its own Ozz integration instead of adding a second Ozz checkout. Browser and Android graphics builds remain unverified.

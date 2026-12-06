@@ -11,11 +11,12 @@ module Feral
         write(root, "src/main.cpp", "#include <iostream>\nint main() { std::cout << \"Hello from #{name}!\\n\"; }\n")
         write(root, "tests/smoke.cpp", "int main() { return 0; }\n")
         document = CMake::AST::Document.new
-        document.append_command(:cmake_minimum_required, "VERSION", "3.20")
+        document.append_command(:cmake_minimum_required, "VERSION", "3.24")
         document.append_command(:project, name, "LANGUAGES", "CXX")
         document.append_command(:set, "CMAKE_CXX_STANDARD", "20")
         document.append_command(:set, "CMAKE_CXX_STANDARD_REQUIRED", "ON")
         document.append_command(:set, "CMAKE_CXX_EXTENSIONS", "OFF")
+        document.append_command(:set, "CMAKE_EXPORT_COMPILE_COMMANDS", "ON")
         document.append_command(:add_executable, name, "src/main.cpp")
         document.append_command(:enable_testing)
         document.append_command(:add_executable, "#{name}_smoke", "tests/smoke.cpp")
