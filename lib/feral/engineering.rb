@@ -1,0 +1,135 @@
+module Feral
+  module Engineering
+    def quality
+      edit do |document|
+        scaffold("cmake/FeralQuality.cmake", quality_module)
+        scaffold(".clang-tidy", clang_tidy_config)
+        project = document.nodes.grep(CMake::AST::Command).find { |node| node.name.casecmp?("project") }
+        raise Error, "missing top-level project" unless project
+        includes = document.commands(:include).select { |node| node.arguments.first&.raw == "cmake/FeralQuality.cmake" }
+        if includes.empty?
+          document.insert_after(project, "include(cmake/FeralQuality.cmake)")
+        elsif includes.length != 1 || !document.nodes.include?(includes.first)
+          raise Error, "ambiguous quality module include"
+        end
+        owned = document.nodes.grep(CMake::AST::Command).select do |node|
+          %w[add_executable add_library].include?(node.name.downcase) &&
+            node.arguments.drop(1).any? { |arg| arg.raw.start_with?("src/", "tests/") }
+        end
+        owned.each { |node| apply_quality(document, node.arguments.first.raw) }
+      end
+    end
+
+    def docker
+      edit do |_document|
+        scaffold("Dockerfile", docker_source)
+        scaffold(".dockerignore", ".git\nbuild\n.feral\n")
+      end
+    end
+
+    def ci
+      quality
+      edit do |_document|
+        scaffold(".gitlab-ci.yml", gitlab_source)
+      end
+    end
+
+    private
+
+    def apply_quality(document, target)
+      ensure_statement(document, "feral_quality(#{target})", key: ["feral_quality", target])
+    end
+
+    def quality_module
+      <<~'CMAKE'
+        include_guard(GLOBAL)
+        set(FERAL_SANITIZER none CACHE STRING "First-party sanitizer")
+        set_property(CACHE FERAL_SANITIZER PROPERTY STRINGS none address undefined thread)
+        option(FERAL_CLANG_TIDY "Run clang-tidy on first-party targets" OFF)
+        if(NOT FERAL_SANITIZER MATCHES "^(none|address|undefined|thread)$")
+          message(FATAL_ERROR "Unsupported FERAL_SANITIZER")
+        endif()
+        if(FERAL_CLANG_TIDY)
+          find_program(FERAL_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+        endif()
+        function(feral_quality target)
+          if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -Werror)
+            if(NOT FERAL_SANITIZER STREQUAL "none")
+              target_compile_options(${target} PRIVATE "-fsanitize=${FERAL_SANITIZER}" -fno-omit-frame-pointer -fno-sanitize-recover=all)
+              get_target_property(kind ${target} TYPE)
+              if(kind STREQUAL "STATIC_LIBRARY")
+                target_link_options(${target} INTERFACE "-fsanitize=${FERAL_SANITIZER}")
+              else()
+                target_link_options(${target} PRIVATE "-fsanitize=${FERAL_SANITIZER}")
+              endif()
+            endif()
+          elseif(MSVC)
+            target_compile_options(${target} PRIVATE /W4 /WX)
+            if(NOT FERAL_SANITIZER STREQUAL "none")
+              message(FATAL_ERROR "Feral sanitizer profiles require GNU or Clang")
+            endif()
+          elseif(NOT FERAL_SANITIZER STREQUAL "none")
+            message(FATAL_ERROR "Unsupported sanitizer compiler")
+          endif()
+          if(FERAL_CLANG_TIDY)
+            set_property(TARGET ${target} PROPERTY CXX_CLANG_TIDY "${FERAL_CLANG_TIDY_EXE};--warnings-as-errors=*")
+          endif()
+        endfunction()
+      CMAKE
+    end
+
+    def clang_tidy_config
+      <<~YAML
+        Checks: '-*,bugprone-*,performance-*,portability-*,modernize-use-nullptr,modernize-use-override'
+        WarningsAsErrors: '*'
+        HeaderFilterRegex: '(^|/)(src|include|tests)/'
+        SystemHeaders: false
+      YAML
+    end
+
+    def docker_source
+      <<~DOCKER
+        FROM debian:bookworm
+        RUN apt-get update && apt-get install -y --no-install-recommends \\
+            ca-certificates git cmake ninja-build g++ clang-tidy ruby python3 llvm pkg-config \\
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \\
+            libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev \\
+            && rm -rf /var/lib/apt/lists/*
+        WORKDIR /workspace
+        COPY . .
+        RUN cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug \\
+            && cmake --build build/container \\
+            && ctest --test-dir build/container --output-on-failure --no-tests=error
+        CMD ["ctest", "--test-dir", "build/container", "--output-on-failure", "--no-tests=error"]
+      DOCKER
+    end
+
+    def gitlab_source
+      <<~YAML
+        image: debian:bookworm
+        stages: [test]
+        desktop:
+          stage: test
+          parallel:
+            matrix:
+              - BUILD_TYPE: [Debug, Release]
+                SANITIZER: [none]
+                TIDY: ['OFF']
+              - BUILD_TYPE: [Debug]
+                SANITIZER: [address, undefined]
+                TIDY: ['OFF']
+              - BUILD_TYPE: [Debug]
+                SANITIZER: [none]
+                TIDY: ['ON']
+          before_script:
+            - apt-get update
+            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy ruby python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+          script:
+            - cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DFERAL_SANITIZER="$SANITIZER" -DFERAL_CLANG_TIDY="$TIDY"
+            - cmake --build build/ci
+            - ctest --test-dir build/ci --output-on-failure --no-tests=error
+      YAML
+    end
+  end
+end

@@ -6,6 +6,7 @@ module Feral
     end
 
     def configure
+      validate_policy!
       CMake::AST::FileAPI.request(@context.build_dir)
       call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
            "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
@@ -39,6 +40,11 @@ module Feral
       call(executable)
     end
 
+    def check
+      require_desktop!("check")
+      test
+    end
+
     def clean
       raise Error, "Android toolchain selection is not implemented yet" if @context.platform == "android"
       return unless File.exist?(@context.build_dir)
@@ -46,6 +52,17 @@ module Feral
     end
 
     private
+
+    def validate_policy!
+      return unless %w[desktop-asan desktop-ubsan desktop-tsan desktop-lint].include?(@context.configuration)
+      path = File.join(@context.project.root, "cmake/FeralQuality.cmake")
+      raise Error, "run feral quality strict before using this profile" unless File.file?(path)
+      document = CMake::AST.parse_file(File.join(@context.project.root, "CMakeLists.txt"))
+      included = document.nodes.grep(CMake::AST::Command).any? do |node|
+        node.name.casecmp?("include") && node.arguments.first&.raw == "cmake/FeralQuality.cmake"
+      end
+      raise Error, "quality module is not included in the top-level CMake file" unless included
+    end
 
     def require_desktop!(operation)
       raise Error, "#{operation} is not implemented for #{@context.platform}" unless @context.platform == "desktop"

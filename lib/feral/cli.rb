@@ -1,7 +1,7 @@
 module Feral
   class CLI
-    COMMANDS = %w[status configure build test run clean].freeze
-    GENERATORS = %w[library dependency link catch2 use codegen assets].freeze
+    COMMANDS = %w[status configure build test run clean check].freeze
+    GENERATORS = %w[library dependency link catch2 use codegen assets quality docker ci].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
@@ -41,6 +41,15 @@ module Feral
         context = resolver.resolve(command, options)
         editor = ProjectEditor.new(context.project)
         case command
+        when "quality"
+          raise Error, "usage: quality strict" unless args == ["strict"]
+          editor.quality
+        when "docker"
+          raise Error, "usage: docker" unless args.empty?
+          editor.docker
+        when "ci"
+          raise Error, "usage: ci gitlab" unless args == ["gitlab"]
+          editor.ci
         when "codegen"
           raise Error, "usage: codegen NAME [--target TARGET]" unless args.length == 1
           editor.codegen(args.first, target: options[:target])

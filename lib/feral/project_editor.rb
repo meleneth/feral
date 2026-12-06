@@ -3,6 +3,7 @@ require "tempfile"
 module Feral
   class ProjectEditor
     include GeneratedContent
+    include Engineering
     ARG = CMake::AST::Argument
     DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
 
@@ -32,6 +33,9 @@ module Feral
             target_compile_options(#{name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
           endif()
         CMAKE
+        if File.file?(File.join(@project.root, "cmake/FeralQuality.cmake"))
+          apply_quality(document, name)
+        end
         FileUtils.mkdir_p(File.dirname(full))
         File.open(full, "wx") { |file| file.write("namespace #{name.tr('-', '_')} { void placeholder() {} }\n") }
         @created << full
