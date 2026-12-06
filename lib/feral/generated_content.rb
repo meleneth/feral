@@ -33,9 +33,10 @@ module Feral
       raise Error, "asset name must be lowercase" unless /\A[a-z][a-z0-9_]*\z/.match?(name)
       target ||= @project.name
       validate_name(target)
+      CMake::AST.parse_file(@path).target(target).declaration
+      install_recipe("manyfold")
       edit("assets:#{name}:#{target}", "Add #{name} asset pipeline", "Manyfold cooks `assets/#{name}/` and embeds the bundle in `#{target}`. Native Linux/Android only.") do |document|
         document.target(target).declaration
-        Recipes.fetch("manyfold").apply(document)
         library = "#{name}_assets"
         root = "assets/#{name}"
         bundle = "#{name}_bundle"

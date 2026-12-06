@@ -71,9 +71,12 @@ module Feral
         return catch2
       end
       recipe = Recipes.fetch(name)
+      raise Error, "#{name} exposes build functions rather than a link target" if target && !recipe.target
+      CMake::AST.parse_file(@path).target(target || @project.name).declaration if recipe.target
+      recipe.requires.each { |dependency| install_recipe(dependency) }
       consumer = target || @project.name
       key = recipe.target ? "use:#{name}:#{consumer}" : "use:#{name}"
-      detail = recipe.target ? "Recipe `#{name}` links `#{recipe.target}` to `#{consumer}`." : "Recipe `#{name}` installs build-time functions."
+      detail = recipe.target ? "Recipe `#{name}` (`#{recipe.revision}`) links `#{recipe.target}` to `#{consumer}`." : "Recipe `#{name}` (`#{recipe.revision}`) provides build-time functions."
       edit(key, "Install #{name} recipe", detail) do |document|
         recipe.apply(document)
         if recipe.target
@@ -81,6 +84,23 @@ module Feral
         elsif target
           raise Error, "#{name} exposes build functions rather than a link target"
         end
+      end
+    end
+
+    def install_recipe(name)
+      recipe = Recipes.fetch(name)
+      recipe.requires.each { |dependency| install_recipe(dependency) }
+      # A directly used recipe already has its own installation documentation.
+      path = File.join(@project.root, "README.md")
+      document = CMake::AST.parse_file(@path)
+      present = document.commands(:FetchContent_Declare).any? { |c| c.arguments.first&.raw == "feral_#{name}" }
+      if present
+        recipe.apply(document) # verify the existing declaration, without edits
+        return
+      end
+      edit("use:#{name}", "Install #{name} prerequisite",
+           "Recipe `#{name}` (`#{recipe.revision}`) provides #{recipe.target ? "`#{recipe.target}`" : "build-time functions"}.") do |doc|
+        recipe.apply(doc)
       end
     end
 

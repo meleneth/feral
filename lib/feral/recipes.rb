@@ -1,17 +1,16 @@
 module Feral
   module Recipes
     class Recipe
-      attr_reader :name, :target
+      attr_reader :name, :target, :requires, :repo, :revision
 
       def initialize(name, repo, revision, target, header_dir: nil, options: {}, requires: [], submodules: nil, after: [])
         @name, @repo, @revision, @target = name, repo, revision, target
         @header_dir, @options = header_dir, options
-        @requires, @submodules, @after = requires, submodules, after
+        @requires, @submodules, @after = requires.dup.freeze, submodules, after
         freeze
       end
 
       def apply(document)
-        @requires.each { |dependency| Recipes.fetch(dependency).apply(document) }
         arg = CMake::AST::Argument
         content = "feral_#{name}"
         statements = []

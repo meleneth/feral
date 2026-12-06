@@ -17,7 +17,7 @@ module Feral
       _, status = capture("diff", "--cached", "--quiet", "--exit-code")
       return false if status.exitstatus == 0
       raise Error, "cannot inspect staged changes" unless status.exitstatus == 1
-      git("commit", "-m", message)
+      git("commit", "-m", message, *(paths ? ["--only", "--", *paths] : []))
       true
     end
 
@@ -42,6 +42,7 @@ module Feral
           end
           raise Error, "HEAD changed during generation" unless git("rev-parse", "HEAD").strip == head
           raise Error, "index changed during generation" unless git("diff", "--cached", "--name-only").empty?
+          raise Error, "generated files are ignored by Git" unless (paths - actual).empty?
           commit(message, paths: actual)
         rescue StandardError
           # Never reset or clean an entire repository. On failure restore only
