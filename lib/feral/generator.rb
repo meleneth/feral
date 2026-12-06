@@ -1,13 +1,18 @@
 module Feral
   class Generator
-    def create(name, destination)
+    def create(name, destination, language: "cpp")
+      raise Error, "unknown project language" unless Project::LANGUAGES.include?(language)
       raise Error, "invalid project name" unless Project::NAME.match?(name)
       root = File.expand_path(destination)
       raise Error, "destination exists: #{root}" if File.exist?(root) || File.symlink?(root)
       Dir.mkdir(root)
       begin
-        write(root, Project::FILE, JSON.pretty_generate({"schema"=>1, "name"=>name}) + "\n")
+        write(root, Project::FILE, JSON.pretty_generate({"schema"=>1, "name"=>name, "language"=>language}) + "\n")
         write(root, ".gitignore", "/build/\n/.feral/\n")
+        if language != "cpp"
+          Languages.fetch(language).scaffold(root, name)
+          return root
+        end
         write(root, "src/main.cpp", "#include <iostream>\nint main() { std::cout << \"Hello from #{name}!\\n\"; }\n")
         write(root, "tests/smoke.cpp", "int main() { return 0; }\n")
         document = CMake::AST::Document.new

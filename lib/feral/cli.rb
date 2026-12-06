@@ -1,6 +1,6 @@
 module Feral
   class CLI
-    COMMANDS = %w[status configure build test run clean check].freeze
+    COMMANDS = %w[status configure build test run clean check coverage format format-check lint].freeze
     GENERATORS = %w[library dependency link catch2 use codegen assets quality docker ci].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
@@ -9,6 +9,12 @@ module Feral
       command = args.shift
       options = {}
       parser = OptionParser.new do |p|
+        Project::LANGUAGES.each do |language|
+          p.on("--#{language}") do
+            raise Error, "choose exactly one project language" if options[:language]
+            options[:language] = language
+          end
+        end
         p.on("--project PATH") { |v| options[:project] = v }
         p.on("--configuration NAME") { |v| options[:configuration] = v }
         p.on("--target NAME") { |v| options[:target] = v }
@@ -16,14 +22,14 @@ module Feral
       end
       parser.parse!(args)
       if command == "new"
-        raise Error, "usage: new NAME [--destination PATH]" unless args.length == 1 && (options.keys - [:destination]).empty?
+        raise Error, "usage: new NAME [--destination PATH]" unless args.length == 1 && (options.keys - [:destination, :language]).empty?
         destination = options[:destination]
         if bare
           raise Error, "absolute --destination required in bare mode" unless destination && Pathname.new(destination).absolute?
         else
           destination = File.expand_path(destination || args.first, cwd)
         end
-        out.puts Generator.new.create(args.first, destination)
+        out.puts Generator.new.create(args.first, destination, language: options.fetch(:language, "cpp"))
         return 0
       end
       resolver = bare ? Context::ExplicitResolver.new : Context::AmbientResolver.new(cwd: cwd, env: env)
@@ -39,6 +45,7 @@ module Feral
         allowed = [:project, :configuration] + (%w[use codegen assets].include?(command) ? [:target] : [])
         raise Error, "unexpected options" unless (options.keys - allowed).empty?
         context = resolver.resolve(command, options)
+        raise Error, "#{command} is currently a C++ project generator" unless context.project.language == "cpp"
         editor = ProjectEditor.new(context.project)
         case command
         when "quality"
@@ -88,7 +95,7 @@ module Feral
       elsif command == "status"
         out.puts "#{context.project.name} #{context.platform}/#{context.configuration}"
       else
-        Lifecycle.new(context).public_send(command)
+        Languages.fetch(context.project.language).execute(context, command)
       end
       0
     rescue Error, OptionParser::ParseError, SystemCallError, CMake::AST::EditError, CMake::AST::ParseError, CMake::AST::FileAPI::Error, CMake::AST::Verification::Error => error

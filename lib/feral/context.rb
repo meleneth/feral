@@ -17,7 +17,8 @@ module Feral
       "android" => ["android", "Debug"]
     }.transform_values(&:freeze).freeze
     CONFIGS = PROFILES.keys.freeze
-    attr_reader :path, :name
+    LANGUAGES = %w[cpp ruby python vue].freeze
+    attr_reader :path, :name, :language
 
     def self.discover(cwd)
       Pathname.new(cwd).expand_path.ascend do |directory|
@@ -30,11 +31,14 @@ module Feral
     def initialize(path)
       @path = File.realpath(path).freeze
       data = JSON.parse(File.binread(@path))
-      unless data.is_a?(Hash) && data.keys.sort == %w[name schema] &&
+      unless data.is_a?(Hash) && [%w[name schema], %w[language name schema]].include?(data.keys.sort) &&
              data["schema"] == 1 && data["name"].is_a?(String) && NAME.match?(data["name"])
         raise Error, "invalid Feralfile schema"
       end
       @name = data["name"].freeze
+      @language = data.fetch("language", "cpp")
+      raise Error, "unknown project language" unless LANGUAGES.include?(@language)
+      @language.freeze
       freeze
     rescue JSON::ParserError, SystemCallError => error
       raise Error, "cannot read project: #{error.message}"
@@ -43,15 +47,18 @@ module Feral
     def root = File.dirname(path)
     def state_path = File.join(root, ".feral", "active")
 
+    def configurations = language == "cpp" ? CONFIGS : %w[default].freeze
+    def default_configuration = language == "cpp" ? "debug" : "default"
+
     def active
-      return "debug" unless File.exist?(state_path)
+      return default_configuration unless File.exist?(state_path)
       value = File.binread(state_path).strip
-      raise Error, "invalid active configuration" unless CONFIGS.include?(value)
+      raise Error, "invalid active configuration" unless configurations.include?(value)
       value
     end
 
     def activate(value)
-      raise Error, "unknown configuration #{value}" unless CONFIGS.include?(value)
+      raise Error, "unknown configuration #{value}" unless configurations.include?(value)
       FileUtils.mkdir_p(File.dirname(state_path))
       require "tempfile"
       Tempfile.create("active", File.dirname(state_path)) do |file|
@@ -66,14 +73,14 @@ module Feral
     attr_reader :project, :configuration, :command
 
     def initialize(project:, configuration:, command:)
-      raise Error, "unknown configuration #{configuration}" unless Project::CONFIGS.include?(configuration)
+      raise Error, "unknown configuration #{configuration}" unless project.configurations.include?(configuration)
       @project = project
       @configuration = configuration.dup.freeze
       @command = command.dup.freeze
       freeze
     end
 
-    def platform = Project::PROFILES.fetch(configuration).first
+    def platform = project.language == "cpp" ? Project::PROFILES.fetch(configuration).first : project.language
     def cmake_config = Project::PROFILES.fetch(configuration).last
     def build_dir = File.join(project.root, "build", platform, configuration)
     def configure_prefix
