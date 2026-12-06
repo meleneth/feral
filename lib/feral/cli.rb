@@ -1,6 +1,6 @@
 module Feral
   class CLI
-    COMMANDS = %w[status configure build test run clean check coverage format format-check lint].freeze
+    COMMANDS = %w[status configure build test run clean check coverage format format-check lint package].freeze
     GENERATORS = %w[library dependency link catch2 use codegen assets quality docker ci].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)

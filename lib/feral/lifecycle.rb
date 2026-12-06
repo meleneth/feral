@@ -42,6 +42,14 @@ module Feral
       call(executable)
     end
 
+    def package
+      require_desktop!("package")
+      require_module!("FeralDeb", "deb")
+      context = Invocation.new(project: @context.project, configuration: "release", command: "package")
+      self.class.new(context, runner: @runner).build
+      call("cmake", "--build", context.build_dir, "--config", "Release", "--target", "deb")
+    end
+
     def coverage
       require_desktop!("coverage")
       require_module!("FeralCoverage", "coverage")

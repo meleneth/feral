@@ -2,6 +2,7 @@ module Feral
   class ModuleInspection
     Result = Struct.new(:name, :state, :details, keyword_init: true)
     FILES = {
+      "deb"=>%w[cmake/FeralDeb.cmake packaging/debian/metadata.cmake packaging/debian/README.md packaging/debian/validate.cmake],
       "quality"=>%w[cmake/FeralQuality.cmake .clang-tidy],
       "coverage"=>%w[cmake/FeralCoverage.cmake tools/feral_coverage.rb],
       "clang-format"=>%w[cmake/FeralFormat.cmake .clang-format tools/feral_source_tool.rb],

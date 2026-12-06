@@ -50,3 +50,7 @@ All project actions (including build, test, run, activation and checks) require 
 ## Inspecting installed modules
 
 `feral module status` reports the supported catalog against the current project. `feral module doctor tracy --target simulation` checks a specific consumer. Inspection is read-only, works on dirty trees, and never runs CMake, downloads dependencies or repairs files. States are available, installed, incomplete, conflicting, outdated (recognized recipe with differing pin), prerequisite (installed dependency without the selected target binding), and unsupported. Doctor fails on states other than installed or available. These are static checks, not a substitute for a configured build or runtime tests.
+
+## Debian packages
+
+`feral use deb` installs CPack-based binary packaging for the primary C++ executable. Edit and commit `packaging/debian/metadata.cmake` (especially maintainer and version), then run `feral package`. This uses the native release build and writes `.deb` artifacts under `build/desktop/release/packages/`. The generated CMake target `deb` is usable without Feral. Requires Linux, CPack, dpkg and dpkg-dev; runtime shared-library dependencies are inferred by dpkg-shlibdeps. No package is installed or published automatically. Other runtime files and licenses require project-specific install rules and metadata.

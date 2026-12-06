@@ -6,6 +6,7 @@ module Feral
     include Engineering
     include Profiling
     include SourceTools
+    include DebianPackaging
     ARG = CMake::AST::Argument
     DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
 
