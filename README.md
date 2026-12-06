@@ -93,9 +93,9 @@ Status describes implementation, not end-to-end verification. Partial means only
 | Native scaffold and lifecycle | Implemented | Implemented | Implemented | Implemented |
 | Schema 2 layout contract | Implemented | Implemented | Implemented | Implemented |
 | Configuration selection | Multiple profiles | Default only | Default only | Default only |
-| Language-specific dashboard | Implemented | Basic file inventory | Basic file inventory | Package and script inventory |
-| Static dependency inspection | CMake AST | Planned | Planned | package.json |
-| Evaluated interrogation | CMake File API | Planned | Planned | Planned |
+| Language-specific dashboard | Implemented | Gem declarations and installed inventory | Dependency groups and installed inventory | Packages, scripts and installed tree |
+| Static dependency inspection | CMake AST | Ripper AST (literal declarations; partial) | TOML dependency groups | package.json |
+| Native interrogation | CMake File API | bundle list (installed) | uv pip list (installed) | pnpm list (installed tree) |
 | Structural generators | Static libraries, links, recipes, generated content | Planned | Planned | Planned |
 | Framework-specific extensions | Planned | Rails planned | FastAPI planned | Planned |
 | Docker / GitLab generation | C++ modules | Planned | Planned | Planned |
@@ -106,7 +106,7 @@ Update this matrix whenever a capability changes. The dashboard screen registry 
 
 New projects generate schema 2 JSON with the project identity, supported configurations, default configuration, dependency layout and build layout. Existing schema 1 files remain readable with adapter defaults supplied in memory. Layout contracts currently accept only the implemented adapter conventions; arbitrary directory or toolchain overrides are not supported. Native manifests remain authoritative for actual dependencies and targets. Active configuration is local in `.feral/active`, not committed metadata.
 
-Run `feral` with no arguments from a project or its subdirectories to open the dashboard (a static report on noninteractive output). The common shell displays identity, Git state and configuration. Language-specific screens supply their own layout and inspection views. C++ can explicitly interrogate CMake after confirmation; configuration may execute project code and download dependencies. No CMake invocation occurs on startup. Refresh or configuration changes discard evaluated snapshots.
+Run `feral` with no arguments from a project or its subdirectories to open the dashboard (a static report on noninteractive output). The common shell displays identity, Git state and configuration. Language-specific screens supply their own layout and inspection views. C++ can explicitly interrogate CMake after confirmation; configuration may execute project code and download dependencies. No native build or dependency manager invocation occurs on startup. Ruby, Python and Vue can explicitly inspect installed packages using bundle list, uv pip list and pnpm list respectively; these commands do not request installation. Python currently expects the project-local .venv. Ruby static inspection does not evaluate Gemfile or gemspec code and does not resolve dynamic expressions. Installed inventories are not proof that the lockfile is current. Refresh or configuration changes discard evaluated snapshots.
 
 ## Example: a Fairlanes-style foundation
 
