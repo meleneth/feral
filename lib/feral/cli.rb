@@ -1,7 +1,7 @@
 module Feral
   class CLI
     COMMANDS = %w[status configure build test run clean].freeze
-    GENERATORS = %w[library dependency link catch2 use].freeze
+    GENERATORS = %w[library dependency link catch2 use codegen assets].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
@@ -36,11 +36,17 @@ module Feral
         return 0
       end
       if GENERATORS.include?(command)
-        allowed = [:project, :configuration] + (command == "use" ? [:target] : [])
+        allowed = [:project, :configuration] + (%w[use codegen assets].include?(command) ? [:target] : [])
         raise Error, "unexpected options" unless (options.keys - allowed).empty?
         context = resolver.resolve(command, options)
         editor = ProjectEditor.new(context.project)
         case command
+        when "codegen"
+          raise Error, "usage: codegen NAME [--target TARGET]" unless args.length == 1
+          editor.codegen(args.first, target: options[:target])
+        when "assets"
+          raise Error, "usage: assets NAME [--target TARGET]" unless args.length == 1
+          editor.assets(args.first, target: options[:target])
         when "use"
           raise Error, "usage: use RECIPE" unless args.length == 1
           editor.use(args.first, target: options[:target])

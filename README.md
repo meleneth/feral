@@ -24,3 +24,7 @@ The initial slice supports Linux desktop, debug and release configurations, C++2
 ## Dependency recipes
 
 `feral use entt --target simulation` attaches a recipe to a selected target; without `--target` it attaches to the application. `feral use manyfold` loads build functions rather than linking an application library. `sdl_ttf` ensures SDL3 is installed first. SDL3 and SDL_ttf recipes use static SDL and vendored FreeType for the initial desktop-oriented integration. Ozz is an independent runtime recipe; when using Manyfold's animation runtime, prefer its own Ozz integration instead of adding a second Ozz checkout. Browser and Android graphics builds remain unverified.
+
+## Generated content
+
+`feral codegen skills --target simulation` scaffolds a small Ruby catalog DSL and a deterministic C++ header generator with explicit CMake OUTPUT, DEPENDS, host Ruby discovery and consumer target dependencies. Authored files are preserved on repeat invocation. The DSL is executable Ruby and must be trusted. `feral assets models --target presentation` installs Manyfold, creates a sample triangle asset, links the generated index and embeds the cooked bundle with an explicit producer. Manyfold currently supports Linux/Android native object embedding, not browser packaging; do not assume this recipe works on WASM. Each invocation creates one named content pipeline for one consumer.
