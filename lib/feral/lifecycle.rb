@@ -7,6 +7,7 @@ module Feral
 
     def configure
       validate_policy!
+      validate_profiling!
       CMake::AST::FileAPI.request(@context.build_dir)
       call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
            "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
@@ -52,6 +53,17 @@ module Feral
     end
 
     private
+
+    def validate_profiling!
+      return unless @context.configuration == "desktop-tracy"
+      document = CMake::AST.parse_file(File.join(@context.project.root, "CMakeLists.txt"))
+      included = document.nodes.grep(CMake::AST::Command).any? do |node|
+        node.name.casecmp?("include") && node.arguments.first&.raw == "cmake/FeralTracy.cmake"
+      end
+      unless included && File.file?(File.join(@context.project.root, "cmake/FeralTracy.cmake"))
+        raise Error, "run feral use tracy before activating the profiling build"
+      end
+    end
 
     def validate_policy!
       return unless %w[desktop-asan desktop-ubsan desktop-tsan desktop-lint].include?(@context.configuration)

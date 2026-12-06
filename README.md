@@ -28,3 +28,7 @@ The initial slice supports Linux desktop, debug and release configurations, C++2
 ## Generated content
 
 `feral codegen skills --target simulation` scaffolds a small Ruby catalog DSL and a deterministic C++ header generator with explicit CMake OUTPUT, DEPENDS, host Ruby discovery and consumer target dependencies. Authored files are preserved on repeat invocation. The DSL is executable Ruby and must be trusted. `feral assets models --target presentation` installs Manyfold, creates a sample triangle asset, links the generated index and embeds the cooked bundle with an explicit producer. Manyfold currently supports Linux/Android native object embedding, not browser packaging; do not assume this recipe works on WASM. Each invocation creates one named content pipeline for one consumer.
+
+## Tracy profiling
+
+`feral use tracy --target simulation` installs the profiling module and a stable `feral/profile.hpp` instrumentation interface for that target. Repeat for other consumers. `feral activate desktop-tracy` selects a separate RelWithDebInfo build with Tracy enabled; normal fresh build directories default to no Tracy dependency or instrumentation. The client is pinned to Tracy v0.13.1, on-demand capture, localhost-only discovery/connection policy, and no system tracing. Browser profiling is explicitly unsupported. The profiler GUI is not installed by Feral. Use `feral build` then `feral run` and attach a matching Tracy profiler separately.

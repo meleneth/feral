@@ -4,6 +4,7 @@ module Feral
   class ProjectEditor
     include GeneratedContent
     include Engineering
+    include Profiling
     ARG = CMake::AST::Argument
     DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
 
@@ -58,6 +59,7 @@ module Feral
     end
 
     def use(name, target: nil)
+      return tracy(target: target) if name == "tracy"
       if name == "catch2"
         raise Error, "Catch2 recipe selects the smoke target" if target
         return catch2

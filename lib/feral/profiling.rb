@@ -1,0 +1,71 @@
+module Feral
+  module Profiling
+    def tracy(target: nil)
+      target ||= @project.name
+      validate_name(target)
+      edit do |document|
+        document.target(target).declaration
+        scaffold("cmake/FeralTracy.cmake", tracy_module)
+        scaffold("include/feral/profile.hpp", profile_header)
+        project = document.nodes.grep(CMake::AST::Command).find { |node| node.name.casecmp?("project") }
+        raise Error, "missing top-level project" unless project
+        includes = document.commands(:include).select { |node| node.arguments.first&.raw == "cmake/FeralTracy.cmake" }
+        if includes.empty?
+          document.insert_after(project, "include(cmake/FeralTracy.cmake)")
+        elsif includes.length != 1 || !document.nodes.include?(includes.first)
+          raise Error, "ambiguous Tracy module include"
+        end
+        ensure_statement(document, "feral_tracy(#{target})", key: ["feral_tracy", target])
+      end
+    end
+
+    private
+
+    def tracy_module
+      <<~'CMAKE'
+        include_guard(GLOBAL)
+        option(FERAL_TRACY "Enable Tracy profiling" OFF)
+        add_library(feral_tracy_client INTERFACE)
+        target_include_directories(feral_tracy_client INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../include")
+        if(FERAL_TRACY)
+          if(EMSCRIPTEN)
+            message(FATAL_ERROR "Tracy profiling is not supported for browser builds")
+          endif()
+          include(FetchContent)
+          set(TRACY_ENABLE ON CACHE BOOL "" FORCE)
+          set(TRACY_ON_DEMAND ON CACHE BOOL "" FORCE)
+          set(TRACY_NO_SYSTEM_TRACING ON CACHE BOOL "" FORCE)
+          set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "" FORCE)
+          set(TRACY_NO_BROADCAST ON CACHE BOOL "" FORCE)
+          FetchContent_Declare(feral_tracy_src
+            GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+            GIT_TAG v0.13.1)
+          FetchContent_MakeAvailable(feral_tracy_src)
+          target_link_libraries(feral_tracy_client INTERFACE Tracy::TracyClient)
+          target_compile_definitions(feral_tracy_client INTERFACE FERAL_TRACY_ENABLED=1)
+        endif()
+        function(feral_tracy target)
+          target_link_libraries(${target} PRIVATE feral_tracy_client)
+        endfunction()
+      CMAKE
+    end
+
+    def profile_header
+      <<~'CPP'
+        #pragma once
+        #if defined(FERAL_TRACY_ENABLED)
+        #include <tracy/Tracy.hpp>
+        #define FERAL_ZONE() ZoneScoped
+        #define FERAL_ZONE_NAMED(name) ZoneScopedN(name)
+        #define FERAL_FRAME() FrameMark
+        #define FERAL_PLOT(name, value) TracyPlot(name, value)
+        #else
+        #define FERAL_ZONE() ((void)0)
+        #define FERAL_ZONE_NAMED(name) ((void)0)
+        #define FERAL_FRAME() ((void)0)
+        #define FERAL_PLOT(name, value) ((void)0)
+        #endif
+      CPP
+    end
+  end
+end
