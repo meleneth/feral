@@ -61,15 +61,10 @@ module Feral
     end
 
     def use(name, target: nil)
-      return tracy(target: target) if name == "tracy"
-      if %w[coverage clang-format clang-tidy].include?(name)
-        raise Error, "project-wide module does not accept --target" if target
-        return install_source_tool(name)
-      end
-      if name == "catch2"
-        raise Error, "Catch2 recipe selects the smoke target" if target
-        return catch2
-      end
+      Modules.fetch(name).install(self, @project, target: target)
+    end
+
+    def use_recipe(name, target: nil)
       recipe = Recipes.fetch(name)
       raise Error, "#{name} exposes build functions rather than a link target" if target && !recipe.target
       CMake::AST.parse_file(@path).target(target || @project.name).declaration if recipe.target

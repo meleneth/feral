@@ -21,6 +21,20 @@ module Feral
         p.on("--destination PATH") { |v| options[:destination] = v }
       end
       parser.parse!(args)
+      if command == "modules" || command == "module"
+        raise Error, "unexpected options" unless (options.keys - [:language]).empty?
+        if command == "modules"
+          raise Error, "usage: modules [--cpp|--ruby|--python|--vue]" unless args.empty?
+          Modules.all.each do |entry|
+            next if options[:language] && !entry.languages.include?(options[:language])
+            out.puts "#{entry.name}\t#{entry.kind}\t#{entry.summary}"
+          end
+        else
+          raise Error, "usage: module info NAME" unless args.length == 2 && args.first == "info" && options.empty?
+          out.puts Modules.fetch(args.last).info
+        end
+        return 0
+      end
       if command == "new"
         raise Error, "usage: new NAME [--destination PATH]" unless args.length == 1 && (options.keys - [:destination, :language]).empty?
         destination = options[:destination]
@@ -52,13 +66,13 @@ module Feral
         case command
         when "quality"
           raise Error, "usage: quality strict" unless args == ["strict"]
-          editor.quality
+          editor.use("quality")
         when "docker"
           raise Error, "usage: docker" unless args.empty?
-          editor.docker
+          editor.use("docker")
         when "ci"
           raise Error, "usage: ci gitlab" unless args == ["gitlab"]
-          editor.ci
+          editor.use("gitlab")
         when "codegen"
           raise Error, "usage: codegen NAME [--target TARGET]" unless args.length == 1
           editor.codegen(args.first, target: options[:target])
@@ -79,7 +93,7 @@ module Feral
           editor.link(*args)
         when "catch2"
           raise Error, "usage: catch2" unless args.empty?
-          editor.catch2
+          editor.use("catch2")
         end
         return 0
       end
