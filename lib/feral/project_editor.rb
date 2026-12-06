@@ -52,6 +52,15 @@ module Feral
       edit { |document| document.target(target).links.add(ARG.word(dependency)) }
     end
 
+    def use(name)
+      return catch2 if name == "catch2"
+      recipe = Recipes.fetch(name)
+      edit do |document|
+        recipe.apply(document)
+        document.target(@project.name).links.add(ARG.word(recipe.target))
+      end
+    end
+
     def catch2
       edit do |document|
         add_dependency(document, "catch2", "catchorg", "Catch2", "v3.5.2")

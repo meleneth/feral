@@ -1,7 +1,7 @@
 module Feral
   class CLI
     COMMANDS = %w[status configure build test run clean].freeze
-    GENERATORS = %w[library dependency link catch2].freeze
+    GENERATORS = %w[library dependency link catch2 use].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
@@ -39,6 +39,9 @@ module Feral
         context = resolver.resolve(command, options)
         editor = ProjectEditor.new(context.project)
         case command
+        when "use"
+          raise Error, "usage: use RECIPE" unless args.length == 1
+          editor.use(args.first)
         when "library"
           raise Error, "usage: library NAME" unless args.length == 1
           editor.library(args.first)

@@ -1,0 +1,76 @@
+module Feral
+  module Recipes
+    class Recipe
+      attr_reader :name, :target
+
+      def initialize(name, repo, revision, target, header_dir: nil, options: {})
+        @name, @repo, @revision, @target = name, repo, revision, target
+        @header_dir, @options = header_dir, options
+        freeze
+      end
+
+      def apply(document)
+        arg = CMake::AST::Argument
+        content = "feral_#{name}"
+        statements = []
+        @options.each do |key, value|
+          statements << "set(#{key} #{value} CACHE BOOL \"Feral dependency policy\")"
+        end
+        # SOURCE_SUBDIR points at a deliberately nonexistent directory for
+        # header-only recipes, preventing upstream examples/tests from being added.
+        declaration = "FetchContent_Declare(#{content} GIT_REPOSITORY #{arg.literal("https://github.com/#{@repo}.git").to_source} GIT_TAG #{arg.literal(@revision).to_source}"
+        declaration += " SOURCE_SUBDIR feral_header_only_no_cmake" if @header_dir
+        statements << declaration + ")"
+        statements << "FetchContent_MakeAvailable(#{content})"
+        if @header_dir
+          statements << "add_library(#{content}_headers INTERFACE)"
+          path = '$' + "{#{content}_SOURCE_DIR}/#{@header_dir}"
+          statements << "target_include_directories(#{content}_headers SYSTEM INTERFACE \"#{path}\")"
+          statements << "add_library(#{target} ALIAS #{content}_headers)"
+        end
+
+        # A recipe owns its exact declaration sequence. Never silently replace
+        # a conflicting version or a partial prior installation.
+        existing = document.commands(:FetchContent_Declare).select do |command|
+          command.arguments.first&.raw&.casecmp?(content)
+        end
+        if existing.any?
+          expected = statements.map { |source| CMake::AST.parse(source).commands.first.to_source }
+          actual = document.nodes.grep(CMake::AST::Command).map(&:to_source)
+          unless existing.length == 1 && actual.each_cons(expected.length).any? { |group| group == expected }
+            raise Error, "conflicting or incomplete recipe #{name}"
+          end
+          return
+        end
+        # Insert before application targets, after earlier dependency recipes.
+        anchor = document.nodes.find { |node| node.is_a?(CMake::AST::Command) && %w[add_executable add_library].include?(node.name.downcase) }
+        # Header-only recipes introduce library declarations themselves, so
+        # prefer the original application declaration as the stable anchor.
+        project = document.commands(:project).first
+        app = document.nodes.find { |node| node.is_a?(CMake::AST::Command) && node.name.casecmp?("add_executable") && node.arguments.first&.raw == project&.arguments&.first&.raw }
+        anchor = app || anchor
+        raise Error, "no top-level application target" unless anchor
+        includes = document.commands(:include).select { |command| command.arguments.first&.raw == "FetchContent" }
+        if includes.empty?
+          document.insert_before(anchor, "include(FetchContent)")
+        elsif includes.length != 1 || !document.nodes.include?(includes.first) ||
+              document.nodes.index(includes.first) >= document.nodes.index(anchor)
+          raise Error, "ambiguous FetchContent include"
+        end
+        statements.each { |source| document.insert_before(anchor, source) }
+      end
+    end
+
+    CATALOG = {
+      "entt" => Recipe.new("entt", "skypjack/entt", "v3.15.0", "EnTT::EnTT", header_dir: "src"),
+      "sml" => Recipe.new("sml", "boost-ext/sml", "v1.1.8", "Boost::sml", header_dir: "include"),
+      "eventpp" => Recipe.new("eventpp", "wqking/eventpp", "v0.1.3", "eventpp::eventpp", header_dir: "include"),
+      "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}),
+      "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"})
+    }.freeze
+
+    def self.fetch(name)
+      CATALOG.fetch(name) { raise Error, "unknown recipe #{name}; available: #{(CATALOG.keys + ['catch2']).join(', ')}" }
+    end
+  end
+end
