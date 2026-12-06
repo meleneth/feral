@@ -1,3 +1,5 @@
+require_relative "project_layout"
+
 module Feral
   class Error < StandardError; end
 
@@ -19,7 +21,7 @@ module Feral
     }.transform_values(&:freeze).freeze
     CONFIGS = PROFILES.keys.freeze
     LANGUAGES = %w[cpp ruby python vue].freeze
-    attr_reader :path, :name, :language
+    attr_reader :path, :name, :language, :metadata, :configurations, :default_configuration
 
     def self.discover(cwd)
       Pathname.new(cwd).expand_path.ascend do |directory|
@@ -32,14 +34,32 @@ module Feral
     def initialize(path)
       @path = File.realpath(path).freeze
       data = JSON.parse(File.binread(@path))
-      unless data.is_a?(Hash) && [%w[name schema], %w[language name schema]].include?(data.keys.sort) &&
-             data["schema"] == 1 && data["name"].is_a?(String) && NAME.match?(data["name"])
+      unless data.is_a?(Hash) && [1, 2].include?(data["schema"]) &&
+             data["name"].is_a?(String) && NAME.match?(data["name"])
         raise Error, "invalid Feralfile schema"
       end
       @name = data["name"].freeze
       @language = data.fetch("language", "cpp")
       raise Error, "unknown project language" unless LANGUAGES.include?(@language)
       @language.freeze
+      defaults = ProjectLayout.manifest(name, language)
+      if data["schema"] == 1
+        raise Error, "invalid Feralfile schema" unless [%w[name schema], %w[language name schema]].include?(data.keys.sort)
+        data = defaults.merge("schema"=>1)
+      else
+        raise Error, "invalid Feralfile schema" unless data.keys.sort == defaults.keys.sort
+        %w[dependencies build].each do |key|
+          raise Error, "unsupported #{key} layout for #{language}" unless data[key] == defaults[key]
+        end
+      end
+      configs = data["configurations"]
+      unless configs.is_a?(Array) && !configs.empty? && configs.uniq == configs &&
+             (configs - defaults["configurations"]).empty? && configs.include?(data["default_configuration"])
+        raise Error, "invalid project configurations"
+      end
+      @metadata = ProjectLayout.freeze_tree(data)
+      @configurations = metadata.fetch("configurations")
+      @default_configuration = metadata.fetch("default_configuration")
       freeze
     rescue JSON::ParserError, SystemCallError => error
       raise Error, "cannot read project: #{error.message}"
@@ -48,8 +68,8 @@ module Feral
     def root = File.dirname(path)
     def state_path = File.join(root, ".feral", "active")
 
-    def configurations = language == "cpp" ? CONFIGS : %w[default].freeze
-    def default_configuration = language == "cpp" ? "debug" : "default"
+    def dependency_layout = metadata.fetch("dependencies")
+    def build_layout = metadata.fetch("build")
 
     def active
       return default_configuration unless File.exist?(state_path)
@@ -83,7 +103,7 @@ module Feral
 
     def platform = project.language == "cpp" ? Project::PROFILES.fetch(configuration).first : project.language
     def cmake_config = Project::PROFILES.fetch(configuration).last
-    def build_dir = File.join(project.root, "build", platform, configuration)
+    def build_dir = File.join(project.root, project.build_layout.fetch("root", "build"), platform, configuration)
     def configure_prefix
       platform == "browser" ? ["emcmake", "cmake"] : ["cmake"]
     end
