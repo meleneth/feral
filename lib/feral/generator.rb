@@ -8,7 +8,7 @@ module Feral
       Dir.mkdir(root)
       @written = []
       begin
-        write(root, Project::FILE, JSON.pretty_generate({"schema"=>1, "name"=>name, "language"=>language}) + "\n")
+        write(root, Project::FILE, JSON.pretty_generate(ProjectLayout.manifest(name, language)) + "\n")
         write(root, ".gitignore", "/build/\n/.feral/\n")
         if language != "cpp"
           @written.concat(Languages.fetch(language).scaffold(root, name))
