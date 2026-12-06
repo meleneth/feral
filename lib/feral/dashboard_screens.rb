@@ -1,3 +1,6 @@
+require_relative "native_inventory"
+require_relative "native_interrogation"
+
 module Feral
   module DashboardScreens
     class Base
@@ -28,16 +31,65 @@ module Feral
       end
     end
 
-    class Ruby < Base
+    class Native < Base
+      def render
+        super
+        @inventory = inspector.new(@project.root).read
+        @out.puts "Static dependency inventory:"
+        @inventory.each { |group, items| @out.puts "  #{group}: #{items.size} entries" }
+        @out.puts(@evaluated ? "Installed snapshot: #{@evaluated.size} entries" : "Installed snapshot: not requested")
+      rescue Error, SystemCallError => error
+        @inventory = {}
+        @out.puts paint(error.message, :warning)
+      end
+
+      def actions(prompt)
+        choices = {
+          "Inspect declared dependencies" => -> { show_inventory },
+          "Interrogate installed dependencies" => -> { interrogate(prompt) }
+        }
+        choices["View installed snapshot"] = -> { show_evaluated } if @evaluated
+        choices
+      end
+
+      private
+
+      def show_inventory
+        (@inventory || {}).each do |group, items|
+          @out.puts paint(group, :title)
+          items.each { |item| @out.puts "  #{item}" }
+        end
+      end
+
+      def interrogate(prompt)
+        argv = NativeInterrogation.command(@project.language)
+        return unless prompt.yes?("Run #{argv.shelljoin} in this project? Trust project configuration before proceeding.", default: false)
+        @evaluated = nil
+        @evaluated = NativeInterrogation.run(@project)
+        show_evaluated
+      rescue Error, SystemCallError => error
+        @out.puts paint(error.message, :error)
+      end
+
+      def show_evaluated
+        @out.puts paint("Installed dependency snapshot", :title)
+        @evaluated.each { |line| @out.puts line }
+      end
+    end
+
+    class Ruby < Native
+      def inspector = NativeInventory::Ruby
+
       def render
         super
         show_file("app.rb")
         show_file(".rubocop.yml")
-        Dir.glob(File.join(@project.root, "*.gemspec")).sort.each { |path| show_file(File.basename(path)) }
       end
     end
 
-    class Python < Base
+    class Python < Native
+      def inspector = NativeInventory::Python
+
       def render
         super
         @out.puts "Virtual environment: #{File.directory?(File.join(@project.root, '.venv')) ? 'present' : 'not present'}"
@@ -45,22 +97,8 @@ module Feral
       end
     end
 
-    class Vue < Base
-      def render
-        super
-        path = File.join(@project.root, "package.json")
-        return unless File.file?(path)
-        data = JSON.parse(File.binread(path))
-        raise Error, "expected package.json object" unless data.is_a?(Hash)
-        %w[dependencies devDependencies peerDependencies scripts].each do |key|
-          values = data.fetch(key, {})
-          next unless values.is_a?(Hash)
-          @out.puts "#{key}:"
-          values.sort.each { |name, value| @out.puts "  #{name}: #{value}" }
-        end
-      rescue JSON::ParserError, SystemCallError, Error => error
-        @out.puts paint("Cannot inspect package.json: #{error.message}", :warning)
-      end
+    class Vue < Native
+      def inspector = NativeInventory::Vue
     end
   end
 end
