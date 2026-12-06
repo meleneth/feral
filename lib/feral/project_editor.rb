@@ -1,0 +1,123 @@
+require "tempfile"
+
+module Feral
+  class ProjectEditor
+    ARG = CMake::AST::Argument
+    DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
+
+    def initialize(project)
+      @project = project
+      @path = File.join(project.root, "CMakeLists.txt")
+    end
+
+    def library(name)
+      validate_name(name)
+      edit do |document|
+        path = "src/#{name}/#{name}.cpp"
+        declarations = document.commands.select { |c| %w[add_library add_executable].include?(c.name.downcase) && c.arguments.first&.raw == name }
+        if declarations.any?
+          unless declarations.length == 1 && declarations.first.name.casecmp?("add_library") &&
+                 declarations.first.arguments.map(&:raw) == [name, "STATIC", path]
+            raise Error, "target #{name} already exists with a different declaration"
+          end
+          raise Error, "missing library source #{path}" unless File.file?(File.join(@project.root, path))
+          next
+        end
+        full = File.join(@project.root, path)
+        raise Error, "source already exists: #{path}" if File.exist?(full)
+        document.append_command(:add_library, name, "STATIC", path)
+        document.append_block(<<~CMAKE)
+          if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(#{name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+          endif()
+        CMAKE
+        FileUtils.mkdir_p(File.dirname(full))
+        File.open(full, "wx") { |file| file.write("namespace #{name.tr('-', '_')} { void placeholder() {} }\n") }
+        @created << full
+      end
+    end
+
+    def dependency(spec)
+      match = DEPENDENCY.match(spec)
+      raise Error, "expected OWNER/REPO@REVISION" unless match
+      owner, repo, revision = match.captures
+      name = repo.downcase.tr("-", "_").tr(".", "_")
+      validate_name(name)
+      raise Error, "dependency revision must not be a moving branch" if %w[main master HEAD].include?(revision)
+      edit { |document| add_dependency(document, name, owner, repo, revision) }
+    end
+
+    def link(target, dependency)
+      validate_name(target)
+      edit { |document| document.target(target).links.add(ARG.word(dependency)) }
+    end
+
+    def catch2
+      edit do |document|
+        add_dependency(document, "catch2", "catchorg", "Catch2", "v3.5.2")
+        target = "#{@project.name}_smoke"
+        document.target(target).links.add(ARG.word("Catch2::Catch2WithMain"))
+        path = File.join(@project.root, "tests/smoke.cpp")
+        old = File.binread(path)
+        stub = "int main() { return 0; }\n"
+        test = "#include <catch2/catch_test_macros.hpp>\nTEST_CASE(\"generated project smoke test\") { REQUIRE(1 + 1 == 2); }\n"
+        unless old == test
+          raise Error, "refusing to overwrite customized smoke test" unless old == stub
+          @replaced[path] = old
+          atomic_write(path, test)
+        end
+      end
+    end
+
+    private
+
+    def validate_name(name)
+      raise Error, "invalid target name" unless /\A[A-Za-z][A-Za-z0-9_]*\z/.match?(name)
+    end
+
+    def add_dependency(document, name, owner, repo, revision)
+      url = "https://github.com/#{owner}/#{repo}.git"
+      expected = [name, "GIT_REPOSITORY", ARG.literal(url).to_source, "GIT_TAG", ARG.literal(revision).to_source]
+      matches = document.commands(:FetchContent_Declare).select { |c| c.arguments.first&.raw&.casecmp?(name) }
+      if matches.any?
+        unless matches.length == 1 && matches.first.arguments.map(&:raw) == expected
+          raise Error, "conflicting dependency declaration for #{name}"
+        end
+        return
+      end
+      # Dependency declarations must precede all generated target declarations.
+      anchor = document.nodes.find { |n| n.is_a?(CMake::AST::Command) && n.name.casecmp?("project") }
+      raise Error, "no top-level project command" unless anchor
+      include_command = document.commands(:include).find { |c| c.arguments.first&.raw == "FetchContent" }
+      unless include_command
+        include_command = document.insert_after(anchor, "include(FetchContent)").grep(CMake::AST::Command).first
+      end
+      raise Error, "conditional FetchContent include" unless document.nodes.include?(include_command)
+      declaration = document.insert_after(include_command, "FetchContent_Declare(#{expected.join(' ')})").grep(CMake::AST::Command).first
+      document.insert_after(declaration, "FetchContent_MakeAvailable(#{name})")
+    end
+
+    def edit
+      @created = []
+      @replaced = {}
+      document = CMake::AST.parse_file(@path)
+      before = document.to_source
+      yield document
+      atomic_write(@path, document.to_source) unless before == document.to_source
+    rescue StandardError
+      @created.each { |path| File.delete(path) if File.file?(path) }
+      @replaced.each { |path, content| atomic_write(path, content) }
+      raise
+    end
+
+    def atomic_write(path, content)
+      Tempfile.create("feral-edit", File.dirname(path)) do |file|
+        file.binmode
+        file.write(content)
+        file.flush
+        file.chmod(File.stat(path).mode & 0777)
+        File.rename(file.path, path)
+      end
+    end
+  end
+end

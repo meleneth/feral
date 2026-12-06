@@ -1,6 +1,7 @@
 module Feral
   class CLI
     COMMANDS = %w[status configure build test run clean].freeze
+    GENERATORS = %w[library dependency link catch2].freeze
 
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
@@ -33,6 +34,26 @@ module Feral
         out.puts context.configuration
         return 0
       end
+      if GENERATORS.include?(command)
+        raise Error, "unexpected options" unless (options.keys - [:project, :configuration]).empty?
+        context = resolver.resolve(command, options)
+        editor = ProjectEditor.new(context.project)
+        case command
+        when "library"
+          raise Error, "usage: library NAME" unless args.length == 1
+          editor.library(args.first)
+        when "dependency"
+          raise Error, "usage: dependency OWNER/REPO@REVISION" unless args.length == 1
+          editor.dependency(args.first)
+        when "link"
+          raise Error, "usage: link TARGET DEPENDENCY" unless args.length == 2
+          editor.link(*args)
+        when "catch2"
+          raise Error, "usage: catch2" unless args.empty?
+          editor.catch2
+        end
+        return 0
+      end
       if command == "explain"
         raise Error, "usage: explain COMMAND" unless args.length == 1 && COMMANDS.include?(args.first)
         command = args.shift
@@ -50,7 +71,7 @@ module Feral
         Lifecycle.new(context).public_send(command)
       end
       0
-    rescue Error, OptionParser::ParseError, SystemCallError, CMake::AST::FileAPI::Error, CMake::AST::Verification::Error => error
+    rescue Error, OptionParser::ParseError, SystemCallError, CMake::AST::EditError, CMake::AST::ParseError, CMake::AST::FileAPI::Error, CMake::AST::Verification::Error => error
       err.puts error.message
       1
     end
