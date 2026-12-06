@@ -9,5 +9,6 @@ Gem::Specification.new do |s|
   s.files = Dir["lib/**/*.rb", "exe/*", "README.md"]
   s.bindir = "exe"
   s.executables = %w[feral feral_bare]
+  s.add_dependency "tty-prompt", "~> 0.23"
   s.add_dependency "cmake-ast", "~> 0.1.0"
 end
