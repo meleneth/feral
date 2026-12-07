@@ -60,6 +60,7 @@ module Feral
           when "\e[D", "h" then close_node if @nav.focus.zero?
           when "\r", "\n" then toggle_node if @nav.focus.zero?
           when "r" then refresh
+          when "c" then interrogate if @project.language == "cpp"
           end
         end
       end
@@ -73,6 +74,8 @@ module Feral
 
     def refresh
       @nav = Navigation.new
+      @evaluated = nil
+      @evaluation_error = nil
       @entries = []
       @tree = DashboardTree.new
       add("Overview", ["Project: #{@project.name}", "Language: #{@project.language}",
@@ -84,6 +87,8 @@ module Feral
       if @project.language == "cpp"
         inventory = CMakeInventory.new(@project.root)
         DashboardTree.cmake(inventory).each { |node| @tree.roots << node }
+        @evaluation_index = @tree.roots.length
+        @tree.roots << evaluation_node
       else
         inspector = DashboardScreens.fetch(@project.language).new(@context, out: StringIO.new, paint: ->(v, _) { v }).inspector
         inspector.new(@project.root).read.each do |group, items|
@@ -96,6 +101,37 @@ module Feral
       results.each { |result| add("  #{result.name}", [result.state, *result.details], Modules.fetch(result.name).info.lines.map(&:chomp)) }
     rescue Error, SystemCallError, CMake::AST::ParseError => error
       add("Inspection error", [error.message], [])
+    end
+
+    def evaluation_node
+      return DashboardTree.evaluated(@evaluated) if @evaluated
+      DashboardTree::Node.new(label: "Evaluated targets", info: ["No evaluated snapshot", "Press c to configure explicitly.", *@evaluation_error], details: ["CMake may execute project code and download dependencies."])
+    end
+
+    def interrogate
+      @out.print "\e[H\e[2J"
+      @out.puts "Configure #{@context.configuration} in #{@context.build_dir}?"
+      @out.puts "CMake may execute project code and download dependencies."
+      @out.print "Proceed? [y/N] "
+      @out.flush
+      return unless %w[y Y].include?(read_key)
+      @evaluated = nil
+      @evaluation_error = nil
+      begin
+        @out.print "\e[?25h\e[?1049l"
+        @out.flush
+        @input.cooked do
+          @evaluated = CMakeInterrogation.new(@context).run
+        end
+      rescue Error, SystemCallError, CMake::AST::FileAPI::Error => error
+        @evaluation_error = error.message
+      ensure
+        @out.print "\e[?1049h\e[?25l"
+        @tree.replace_root(@evaluation_index, evaluation_node)
+        index = @tree.visible.index { |row| row.key == [@evaluation_index] }
+        @nav.select(index, @heights[0])
+        @tree.expand(@tree.visible.fetch(index)) if @evaluated
+      end
     end
 
     def add(label, info, bespoke)
@@ -113,7 +149,8 @@ module Feral
       row = @tree.visible.fetch(@nav.selection)
       return unless row.node.branch?
       if @tree.expanded?(row)
-        @nav.select(@nav.selection + 1, @heights[0])
+        next_row = @tree.visible[@nav.selection + 1]
+        @nav.select(@nav.selection + 1, @heights[0]) if next_row && next_row.depth > row.depth
       else
         @tree.expand(row)
       end
@@ -188,7 +225,7 @@ module Feral
       top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
       @out.puts heading(2, cols)
       bottom.times { |row| @out.puts cell(2, row, cols) }
-      @out.print fit("Tab: focus | Arrows: navigate | Enter: toggle | r: refresh | q: quit", cols)
+      @out.print fit("Tab: focus | Arrows: tree | c: configure | r: refresh | q: quit", cols)
       @out.flush
     end
 

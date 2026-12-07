@@ -35,6 +35,11 @@ module Feral
     end
     def collapse(row) = @expanded.delete(row.key)
 
+    def replace_root(index, node)
+      roots[index] = node
+      @expanded.delete_if { |key| key.first == index }
+    end
+
     def visible
       rows = []
       stack = roots.each_with_index.map { |node, index| [node, [index], []] }.reverse
@@ -49,6 +54,40 @@ module Feral
         end
       end
       rows
+    end
+
+    def self.evaluated(configuration)
+      targets = configuration.targets.to_h { |target| [target.id, target] }
+      build = nil
+      build = lambda do |id, ancestors|
+        target = targets[id]
+        next Node.new(label: id, info: ["Dependency ID absent from evaluated configuration"]) unless target
+        if ancestors.include?(id)
+          next Node.new(label: "#{target.name} [cycle]", info: ["Cycle in evaluated target dependencies", "ID: #{id}"])
+        end
+        dependencies = target.dependency_ids
+        sources = target.sources
+        artifacts = target.artifacts
+        children = []
+        unless dependencies.empty?
+          children << Node.new(label: "Dependencies (#{dependencies.size})", children: -> {
+            dependencies.map { |dependency| build.call(dependency, ancestors + [id]) }
+          })
+        end
+        {"Sources"=>sources, "Artifacts"=>artifacts}.each do |label, items|
+          next if items.empty?
+          children << Node.new(label: "#{label} (#{items.size})", details: items.map(&:to_s), children: -> {
+            items.map { |item| Node.new(label: item.to_s, info: [label, item.to_s]) }
+          })
+        end
+        Node.new(label: target.name, info: ["Evaluated CMake target", "Type: #{target.type}", "ID: #{id}",
+          "Dependencies: #{dependencies.size}", "Sources: #{sources.size}", "Artifacts: #{artifacts.size}"],
+          details: ["Sources:", *sources.map(&:to_s), "Artifacts:", *artifacts.map(&:to_s)],
+          children: children.empty? ? nil : children)
+      end
+      Node.new(label: "Evaluated targets", info: ["Configuration: #{configuration.name}", "#{targets.size} targets",
+        "Dependency edges come from the CMake File API; not necessarily link edges."],
+        children: -> { targets.values.sort_by { |target| [target.name, target.id] }.map { |target| build.call(target.id, []) } })
     end
 
     LINK_KEYWORDS = %w[PRIVATE PUBLIC INTERFACE LINK_PRIVATE LINK_PUBLIC LINK_INTERFACE_LIBRARIES debug optimized general].freeze
