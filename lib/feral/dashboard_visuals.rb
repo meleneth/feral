@@ -7,6 +7,24 @@ module Feral
       value.size > width ? value[0, width - 1] + "~" : value
     end
 
+    def self.home(overview, profiles, capabilities, selected, width)
+      rows = ["PROJECT AT A GLANCE", "─" * width]
+      rows.concat(overview.info.grep(/^(Language|Configuration|Git|Dockerfile|\.gitlab-ci)/))
+      rows << ""
+      rows << "ENGINEERING"
+      rows << "─" * width
+      rows << "#{profiles.sum { |profile| profile.children.size }} build profiles"
+      rows.concat(capabilities.flat_map(&:info))
+      rows << ""
+      rows << "NATIVE INVENTORY"
+      rows << "─" * width
+      rows.concat(overview.details.take_while { |line| !line.empty? })
+      unless selected.equal?(overview)
+        rows.concat(["", "SELECTED / #{selected.label}", *selected.details])
+      end
+      rows
+    end
+
     def self.topology(node, width)
       graph = node.topology
       incoming, outgoing = graph.values_at(:incoming, :outgoing)

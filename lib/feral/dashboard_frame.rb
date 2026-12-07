@@ -74,7 +74,7 @@ module Feral
       log.drop(start).take(count).each_with_index do |line, index|
         put(2, index + 1, line, width: @cols - 4, fg: role(line), bg: :console)
       end
-      put(1, h - 3, " Up/Down: history  PgUp/PgDn: scrollback", width: @cols - 2, fg: :muted, bg: :console)
+      put(1, h - 3, " Up/Down: history  PgUp/PgDn: scrollback  Ctrl-C: cancel", width: @cols - 2, fg: :muted, bg: :console)
       put(1, h - 2, "> #{console.buffer[-(@cols - 5)..] || console.buffer}_", width: @cols - 2, fg: :title, bg: :panel)
     end
 
@@ -89,12 +89,13 @@ module Feral
       return plain.lines.map.with_index { |line, index| "\e[#{index + 1};1H#{line.chomp}" }.join unless DashboardTheme.enabled?(out)
       @cells.map.with_index do |row, index|
         last = nil
-        "\e[#{index + 1};1H" + row.map do |cell|
+        rendered = row.map do |cell|
           pair = [cell.fg, cell.bg]
           prefix = pair == last ? "" : DashboardTheme.pen(foreground: cell.fg, background: cell.bg)
           last = pair
           prefix + cell.char
         end.join
+        "\e[#{index + 1};1H" + rendered
       end.join + DashboardTheme.pen
     end
 

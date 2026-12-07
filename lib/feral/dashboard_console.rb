@@ -15,9 +15,10 @@ module Feral
     def toggle = @open = !@open
 
     def append(value)
-      @lines.concat(value.to_s.lines.map(&:chomp))
+      incoming = value.to_s.lines.map(&:chomp)
+      @lines.concat(incoming)
       @lines = @lines.last(2000)
-      @offset = 0
+      @offset = [@offset + incoming.size, @lines.size].min if @offset.positive?
     end
 
     def handle(key)

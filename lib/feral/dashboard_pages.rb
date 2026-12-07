@@ -27,7 +27,9 @@ module Feral
         end
       end
       [
-        Page.new("Home", overview, navigation: navigation, visual_title: "Project summary"),
+        Page.new("Home", overview, navigation: navigation, visual_title: "Project summary") do |row, width|
+          DashboardVisuals.home(overview.first, profiles, capabilities, row.node, width)
+        end,
         Page.new("Native", native.empty? ? [node.new(label: "No native inventory")] : native,
           navigation: navigation, visual_title: "Dependency topology",
           evaluation_index: evaluation_index && native.index(roots[evaluation_index])) do |row, width|

@@ -5,6 +5,7 @@ require_relative "dashboard_pages"
 require_relative "dashboard_theme"
 require_relative "dashboard_frame"
 require_relative "dashboard_console"
+require_relative "dashboard_job"
 
 module Feral
   class DashboardWorkspace
@@ -51,6 +52,7 @@ module Feral
       @context, @project, @input, @out = context, context.project, input, out
       @capabilities = capabilities
       @console = DashboardConsole.new
+      @job = DashboardJob.new
       @nav = Navigation.new
       refresh
     end
@@ -61,14 +63,27 @@ module Feral
         loop do
           draw
           key = read_key
-          break if key.nil? || key == "\u0003"
-          next if key == :resize
+          break if key.nil?
+          if key == "\u0003"
+            if @job.running?
+              @job.cancel
+              @console.append("Interrupt requested")
+              next
+            end
+            break
+          end
+          next if [:resize, :job].include?(key)
           if @console.open?
             console_key(key)
             next
           end
           case key
-          when "q", "\u0003", nil then break
+          when "q"
+            if @job.running?
+              @notice = "Command running; Ctrl-C cancels before exit"
+            else
+              break
+            end
           when "\t" then @nav.tab
           when "\e[Z" then @nav.tab(reverse: true)
           when "\e[A", "k" then move(-1)
@@ -81,21 +96,30 @@ module Feral
           when "1", "2", "3", "4", "5" then switch_page(key.to_i - 1)
           when "`", "~" then @console.toggle
           when "/" then search_targets if @page_index == 1
-          when "r" then reload_project
-          when "c" then interrogate if @project.language == "cpp"
+          when "r" then reload_project unless busy?
+          when "c" then interrogate if @project.language == "cpp" && !busy?
           end
-          break if @quit
+          break if @quit && !@job.running?
+          @quit = false if @quit
         end
       end
       0
     ensure
+      @job.close
       @out.print "\e[0m\e[?25h\e[?1049l"
       @out.flush
     end
 
     private
 
+    def busy?
+      return false unless @job.running?
+      @notice = "Command running; Ctrl-C cancels"
+      true
+    end
+
     def reload_project
+      return if busy?
       project = Project.new(@project.path)
       @context = Invocation.new(project: project, configuration: project.active, command: "status")
       @project = project
@@ -195,6 +219,7 @@ module Feral
     def console_key(key)
       command = @console.handle(key)
       return unless command
+      return @console.append("Another command is running; Ctrl-C cancels it.") if @job.running?
       args = Shellwords.split(command)
       allowed = %w[status configure build test check lint]
       unless (args.length == 1 && allowed.include?(args.first)) ||
@@ -211,17 +236,9 @@ module Feral
       # packaged entrypoint as the CLI under the current Ruby environment.
       executable = File.expand_path("../../exe/feral", __dir__)
       argv = [RbConfig.ruby, executable, *args, "--project", @project.path, "--configuration", @context.configuration]
+      @job.start(argv, cwd: @project.root)
       @console.append("Running #{args.shelljoin} ...")
-      draw
-      Open3.popen2e(*argv, chdir: @project.root) do |stdin, output, child|
-        stdin.close
-        output.each_line do |line|
-          @console.append(line)
-          draw
-        end
-        @console.append("Exit: #{child.value.exitstatus}")
-      end
-      @git_status = git_summary.first
+      @notice = "Running #{args.shelljoin}"
     rescue ArgumentError, Error, SystemCallError => error
       @console.append(error.message)
     end
@@ -256,6 +273,7 @@ module Feral
     end
 
     def activate(profile)
+      return if busy?
       GitRepository.new(@project.root).assert_clean!
       @project.activate(profile)
       reload_project
@@ -264,6 +282,7 @@ module Feral
     end
 
     def interrogate_native
+      return if busy?
       argv = NativeInterrogation.command(@project.language)
       clear_screen
       @out.print "Run #{argv.shelljoin}? [y/N] "
@@ -283,6 +302,7 @@ module Feral
     end
 
     def interrogate
+      return if busy?
       return unless @evaluation_index
       switch_page(1)
       clear_screen
@@ -359,8 +379,24 @@ module Feral
 
     def read_key
       size = @out.winsize
-      until IO.select([@input], nil, nil, 0.2)
+      loop do
+        readers = [@input, @job.reader].compact
+        ready = IO.select(readers, nil, nil, 0.1)&.first || []
+        if @job.running?
+          changed = false
+          @job.poll do |line|
+            @console.append(line)
+            changed = true
+          end
+          unless @job.running?
+            @notice = @job.success? ? "Command completed" : "Command failed"
+            @git_status = git_summary.first
+            changed = true
+          end
+          return :job if changed && !ready.include?(@input)
+        end
         return :resize if @out.winsize != size
+        break if ready.include?(@input)
       end
       key = @input.getch
       return key unless key == "\e"
