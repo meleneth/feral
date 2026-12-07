@@ -1,0 +1,104 @@
+require "set"
+
+module Feral
+  # Lazy occurrence tree: the same target can appear on multiple paths.
+  # Expansion state belongs to the path, not the target identity.
+  class DashboardTree
+    class Node
+      attr_reader :label, :info, :details
+
+      def initialize(label:, info: [], details: [], children: nil)
+        @label, @info, @details, @children = label, info, details, children
+      end
+
+      def branch? = !@children.nil?
+      def children = @children ? (@children.respond_to?(:call) ? @children.call : @children) : []
+    end
+
+    Row = Struct.new(:node, :key, :path, :depth, :expanded, keyword_init: true) do
+      def label
+        marker = node.branch? ? (expanded ? "- " : "+ ") : "  "
+        "#{'  ' * depth}#{marker}#{node.label}"
+      end
+    end
+
+    attr_reader :roots
+
+    def initialize(roots = [])
+      @roots = roots
+      @expanded = Set.new
+    end
+
+    def expanded?(row) = @expanded.include?(row.key)
+    def expand(row)
+      @expanded.add(row.key) if row.node.branch?
+    end
+    def collapse(row) = @expanded.delete(row.key)
+
+    def visible
+      rows = []
+      stack = roots.each_with_index.map { |node, index| [node, [index], []] }.reverse
+      until stack.empty?
+        node, key, ancestors = stack.pop
+        path = ancestors + [node]
+        row = Row.new(node: node, key: key, path: path, depth: ancestors.size, expanded: @expanded.include?(key))
+        rows << row
+        next unless row.expanded
+        node.children.each_with_index.to_a.reverse_each do |child, index|
+          stack << [child, key + [index], path]
+        end
+      end
+      rows
+    end
+
+    LINK_KEYWORDS = %w[PRIVATE PUBLIC INTERFACE LINK_PRIVATE LINK_PUBLIC LINK_INTERFACE_LIBRARIES debug optimized general].freeze
+
+    def self.cmake(inventory)
+      targets = inventory.targets.group_by(&:name)
+      links = inventory.links.select { |entry| entry.kind == :link }.group_by(&:name)
+      build_target = nil
+      build_target = lambda do |name, ancestors|
+        if ancestors.include?(name)
+          next Node.new(label: "#{name} [cycle]", info: ["Cycle in static declarations", (ancestors + [name]).join(" -> ")])
+        end
+        declarations = targets.fetch(name, [])
+        edges = links.fetch(name, [])
+        info = ["Static CMake declarations (not evaluated)", *declarations.map { |entry| "#{entry.kind}: #{entry.source}" }]
+        details = declarations.flat_map { |entry| [entry.source, *entry.arguments] }
+        details += edges.flat_map { |entry| ["Links: #{entry.source}", *entry.arguments] }
+        children = unless edges.empty?
+          lambda do
+            edges.flat_map do |entry|
+              entry.arguments.reject { |arg| LINK_KEYWORDS.include?(arg) }.map do |arg|
+                if targets.key?(arg)
+                  build_target.call(arg, ancestors + [name])
+                else
+                  Node.new(label: arg, info: ["Unresolved static link item", "Source: #{entry.source}", "May be external, conditional or a generator expression."])
+                end
+              end
+            end
+          end
+        end
+        Node.new(label: name, info: info, details: details, children: children)
+      end
+      target_root = Node.new(label: "Targets", info: ["#{targets.size} distinct declared names", *inventory.errors],
+        details: ["Expand targets to follow declared link paths. Cycles terminate explicitly."],
+        children: -> { targets.keys.sort.map { |name| build_target.call(name, []) } })
+      groups = {"Dependencies"=>inventory.dependencies, "Links"=>inventory.links,
+                "CMake files"=>inventory.entries}
+      [target_root, *groups.map do |label, entries|
+        grouped = entries.group_by { |entry| label == "CMake files" ? entry.source : entry.kind.to_s }
+        Node.new(label: label, info: ["#{entries.size} declarations"], children: -> {
+          grouped.sort_by(&:first).map do |group, items|
+            Node.new(label: group, info: ["#{items.size} declarations"], children: -> {
+              items.map do |entry|
+                Node.new(label: entry.name, info: ["Kind: #{entry.kind}", "Source: #{entry.source}", "Nested: #{entry.nested}"],
+                  details: entry.arguments)
+              end
+            })
+          end
+        })
+      end]
+    end
+  end
+end

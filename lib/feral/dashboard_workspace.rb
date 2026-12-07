@@ -1,5 +1,6 @@
 require "io/console"
 require "stringio"
+require_relative "dashboard_tree"
 
 module Feral
   class DashboardWorkspace
@@ -11,6 +12,12 @@ module Feral
       def initialize
         @focus = @selection = 0
         @offsets = [0, 0, 0]
+      end
+      def select(index, height)
+        @selection = index
+        @offsets[1] = @offsets[2] = 0
+        @offsets[0] = [@offsets[0], index].min
+        @offsets[0] = [@offsets[0], index - height + 1].max
       end
       def tab(reverse: false)
         @focus = (@focus + (reverse ? -1 : 1)) % 3
@@ -49,7 +56,9 @@ module Feral
           when "\e[B", "j" then move(1)
           when "\e[5~" then move(-@heights[@nav.focus])
           when "\e[6~" then move(@heights[@nav.focus])
-          when "\r", "\n" then @nav.tab if @nav.focus.zero?
+          when "\e[C", "l" then open_node if @nav.focus.zero?
+          when "\e[D", "h" then close_node if @nav.focus.zero?
+          when "\r", "\n" then toggle_node if @nav.focus.zero?
           when "r" then refresh
           end
         end
@@ -65,6 +74,7 @@ module Feral
     def refresh
       @nav = Navigation.new
       @entries = []
+      @tree = DashboardTree.new
       add("Overview", ["Project: #{@project.name}", "Language: #{@project.language}",
         "Root: #{@project.root}", "Configuration: #{@context.configuration}",
         "Manifest schema: #{@project.metadata['schema']}"],
@@ -73,13 +83,7 @@ module Feral
         @project.dependency_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" })
       if @project.language == "cpp"
         inventory = CMakeInventory.new(@project.root)
-        {"Targets"=>inventory.targets, "Dependencies"=>inventory.dependencies, "Links"=>inventory.links}.each do |label, entries|
-          add(label, ["#{entries.size} declarations", *inventory.errors],
-            entries.flat_map { |entry| ["#{entry.kind}: #{entry.name}", "  #{entry.source}", "  #{entry.arguments.join(' ')}", ""] })
-          entries.each do |entry|
-            add("  #{entry.name}", ["Kind: #{entry.kind}", "Source: #{entry.source}", "Nested: #{entry.nested}"], entry.arguments)
-          end
-        end
+        DashboardTree.cmake(inventory).each { |node| @tree.roots << node }
       else
         inspector = DashboardScreens.fetch(@project.language).new(@context, out: StringIO.new, paint: ->(v, _) { v }).inspector
         inspector.new(@project.root).read.each do |group, items|
@@ -95,12 +99,43 @@ module Feral
     end
 
     def add(label, info, bespoke)
-      @entries << Entry.new(label: label, info: info, bespoke: bespoke)
+      @tree.roots << DashboardTree::Node.new(label: label, info: info, details: bespoke)
     end
 
     def lines
-      entry = @entries.fetch(@nav.selection)
-      [@entries.map(&:label), entry.info, entry.bespoke]
+      visible = @tree.visible
+      row = visible.fetch(@nav.selection)
+      node = row.node
+      [visible.map(&:label), ["Path: #{row.path.map(&:label).join(' / ')}", *node.info], node.details]
+    end
+
+    def open_node
+      row = @tree.visible.fetch(@nav.selection)
+      return unless row.node.branch?
+      if @tree.expanded?(row)
+        @nav.select(@nav.selection + 1, @heights[0])
+      else
+        @tree.expand(row)
+      end
+    end
+
+    def close_node
+      row = @tree.visible.fetch(@nav.selection)
+      if @tree.expanded?(row)
+        @tree.collapse(row)
+      elsif row.depth.positive?
+        index = @tree.visible.index { |candidate| candidate.key == row.key[0...-1] }
+        @nav.select(index, @heights[0]) if index
+      end
+    end
+
+    def toggle_node
+      row = @tree.visible.fetch(@nav.selection)
+      if row.node.branch?
+        @tree.expanded?(row) ? @tree.collapse(row) : @tree.expand(row)
+      else
+        @nav.tab
+      end
     end
 
     def move(delta)
@@ -153,7 +188,7 @@ module Feral
       top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
       @out.puts heading(2, cols)
       bottom.times { |row| @out.puts cell(2, row, cols) }
-      @out.print fit("Tab / Shift-Tab: focus | Up/Down/PgUp/PgDn: move | r: refresh | q: quit", cols)
+      @out.print fit("Tab: focus | Arrows: navigate | Enter: toggle | r: refresh | q: quit", cols)
       @out.flush
     end
 
