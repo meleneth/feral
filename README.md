@@ -102,6 +102,10 @@ Status describes implementation, not end-to-end verification. Partial means only
 
 Update this matrix whenever a capability changes. The dashboard screen registry selects language-specific rendering and actions; it does not imply support for unimplemented operations.
 
+## Adopt an existing project
+
+From a clean, committed Git repository, run `feral init --dry-run` to inspect the proposed metadata, then `feral init` to commit adoption. Use `--cpp`, `--ruby`, `--python`, or `--vue` when multiple manifests exist, and `--target NAME` to override CMake executable discovery. Adoption never configures CMake or installs dependencies. Schema 3 stores runtime hints (`default_target`, `working_directory`, `arguments`, `environment`) and C++ layout hints. `feral run --target NAME` overrides the persisted target. Ambiguous targets require an explicit hint. Existing non-C++ lifecycle commands still require the adapter's native conventions. CMake subdirectory target discovery and arbitrary native presets are not yet implemented.
+
 ## Feralfile and dashboard
 
 New projects generate schema 2 JSON with the project identity, supported configurations, default configuration, dependency layout and build layout. Existing schema 1 files remain readable with adapter defaults supplied in memory. Layout contracts currently accept only the implemented adapter conventions; arbitrary directory or toolchain overrides are not supported. Native manifests remain authoritative for actual dependencies and targets. Active configuration is local in `.feral/active`, not committed metadata.

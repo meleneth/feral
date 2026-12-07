@@ -13,9 +13,11 @@ module Feral
       call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
            "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
       graph = CMake::AST::FileAPI.read(@context.build_dir)
-      CMake::AST::Verification::Expectations.new
-        .target(@context.project.name, type: "EXECUTABLE", sources: ["src/main.cpp"])
-        .verify(graph, configuration: @context.cmake_config).verify!
+      unless @context.project.adopted?
+        CMake::AST::Verification::Expectations.new
+          .target(@context.project.name, type: "EXECUTABLE", sources: ["src/main.cpp"])
+          .verify(graph, configuration: @context.cmake_config).verify!
+      end
     end
 
     def build
@@ -34,12 +36,21 @@ module Feral
       require_desktop!("run")
       build
       graph = CMake::AST::FileAPI.read(@context.build_dir)
-      target = graph.configuration(@context.cmake_config).target(@context.project.name)
+      target = graph.configuration(@context.cmake_config).target(@context.primary_target)
       raise Error, "expected one executable artifact" unless target.artifacts.length == 1
       executable = File.realpath(File.expand_path(target.artifacts.first, @context.build_dir))
       root = File.realpath(@context.build_dir)
       raise Error, "artifact escapes build directory" unless executable.start_with?(root + File::SEPARATOR)
-      call(executable)
+      if @context.project.adopted?
+        hint = @context.project.runtime
+        directory = File.realpath(File.join(@context.project.root, hint.fetch("working_directory", ".")))
+        root = @context.project.root
+        raise Error, "runtime directory escapes project" unless directory == root || directory.start_with?(root + File::SEPARATOR)
+        argv = [executable, *hint.fetch("arguments", [])]
+        raise Error, "command failed: #{argv.shelljoin}" unless system(hint.fetch("environment", {}), *argv, chdir: directory)
+      else
+        call(executable)
+      end
     end
 
     def package

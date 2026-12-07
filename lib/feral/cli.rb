@@ -22,6 +22,7 @@ module Feral
         end
         p.on("--project PATH") { |v| options[:project] = v }
         p.on("--configuration NAME") { |v| options[:configuration] = v }
+        p.on("--dry-run") { options[:dry_run] = true }
         p.on("--target NAME") { |v| options[:target] = v }
         p.on("--destination PATH") { |v| options[:destination] = v }
       end
@@ -53,6 +54,13 @@ module Feral
           raise Error, "usage: module info NAME" unless args.length == 2 && args.first == "info" && options.empty?
           out.puts Modules.fetch(args.last).info
         end
+        return 0
+      end
+      if command == "init"
+        require_relative "adoption"
+        raise Error, "init is unavailable in bare mode" if bare
+        raise Error, "usage: init [--cpp|--ruby|--python|--vue] [--target NAME] [--dry-run]" unless args.empty? && (options.keys - [:language, :target, :dry_run]).empty?
+        out.puts Adoption.new(cwd).run(language: options[:language], target: options[:target], dry_run: options[:dry_run])
         return 0
       end
       if command == "new"
@@ -122,7 +130,7 @@ module Feral
         command = args.shift
         explain = true
       end
-      unless COMMANDS.include?(command) && args.empty? && (options.keys - [:project, :configuration]).empty?
+      unless COMMANDS.include?(command) && args.empty? && (options.keys - [:project, :configuration, :target]).empty? && (!options[:target] || command == "run")
         raise Error, "usage: new|activate|status|configure|build|test|run|clean|explain"
       end
       context = resolver.resolve(command, options)

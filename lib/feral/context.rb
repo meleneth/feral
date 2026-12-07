@@ -34,7 +34,7 @@ module Feral
     def initialize(path)
       @path = File.realpath(path).freeze
       data = JSON.parse(File.binread(@path))
-      unless data.is_a?(Hash) && [1, 2].include?(data["schema"]) &&
+      unless data.is_a?(Hash) && [1, 2, 3].include?(data["schema"]) &&
              data["name"].is_a?(String) && NAME.match?(data["name"])
         raise Error, "invalid Feralfile schema"
       end
@@ -46,6 +46,9 @@ module Feral
       if data["schema"] == 1
         raise Error, "invalid Feralfile schema" unless [%w[name schema], %w[language name schema]].include?(data.keys.sort)
         data = defaults.merge("schema"=>1)
+      elsif data["schema"] == 3
+        require_relative "adoption"
+        Adoption.validate!(data, defaults)
       else
         raise Error, "invalid Feralfile schema" unless data.keys.sort == defaults.keys.sort
         %w[dependencies build].each do |key|
@@ -65,6 +68,12 @@ module Feral
       raise Error, "cannot read project: #{error.message}"
     end
 
+    def adopted? = metadata["schema"] == 3
+    def runtime = metadata.fetch("runtime", {})
+    def primary_target
+      return name unless adopted?
+      runtime["default_target"] || raise(Error, "no unambiguous executable; set runtime.default_target in Feralfile or pass --target")
+    end
     def root = File.dirname(path)
     def state_path = File.join(root, ".feral", "active")
 
@@ -91,16 +100,18 @@ module Feral
   end
 
   class Invocation
-    attr_reader :project, :configuration, :command
+    attr_reader :project, :configuration, :command, :target
 
-    def initialize(project:, configuration:, command:)
+    def initialize(project:, configuration:, command:, target: nil)
       raise Error, "unknown configuration #{configuration}" unless project.configurations.include?(configuration)
       @project = project
       @configuration = configuration.dup.freeze
       @command = command.dup.freeze
+      @target = target&.dup&.freeze
       freeze
     end
 
+    def primary_target = target || project.primary_target
     def platform = project.language == "cpp" ? Project::PROFILES.fetch(configuration).first : project.language
     def cmake_config = Project::PROFILES.fetch(configuration).last
     def build_dir = File.join(project.root, project.build_layout.fetch("root", "build"), platform, configuration)
@@ -121,7 +132,7 @@ module Feral
     end
 
     def bare_argv
-      ["feral_bare", command, "--project", project.path, "--configuration", configuration]
+      ["feral_bare", command, "--project", project.path, "--configuration", configuration] + (target ? ["--target", target] : [])
     end
   end
 
@@ -131,7 +142,7 @@ module Feral
         path = options[:project]
         raise Error, "--project and --configuration required in bare mode" unless path && options[:configuration]
         raise Error, "--project must be absolute in bare mode" unless Pathname.new(path).absolute?
-        Invocation.new(project: Project.new(path), configuration: options[:configuration], command: command)
+        Invocation.new(project: Project.new(path), configuration: options[:configuration], command: command, target: options[:target])
       end
     end
 
@@ -144,7 +155,7 @@ module Feral
         path = options[:project] || @env["FERAL_PROJECT"] || Project.discover(@cwd)
         project = Project.new(File.expand_path(path, @cwd))
         config = options[:configuration] || @env["FERAL_CONFIGURATION"] || project.active
-        Invocation.new(project: project, configuration: config, command: command)
+        Invocation.new(project: project, configuration: config, command: command, target: options[:target])
       end
     end
   end

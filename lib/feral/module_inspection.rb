@@ -20,7 +20,7 @@ module Feral
       return result(entry, "unsupported", "language #{@project.language}") unless entry.languages.include?(@project.language)
       raise Error, "#{entry.name} does not accept --target" if target && entry.scope != "target"
       @document ||= CMake::AST.parse_file(File.join(@project.root, "CMakeLists.txt"))
-      target ||= @project.name
+      target ||= @project.primary_target
       if Recipes::CATALOG.key?(entry.name)
         inspect_recipe(entry, target)
       elsif entry.name == "catch2"

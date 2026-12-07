@@ -68,15 +68,15 @@ module Feral
     def use_recipe(name, target: nil)
       recipe = Recipes.fetch(name)
       raise Error, "#{name} exposes build functions rather than a link target" if target && !recipe.target
-      CMake::AST.parse_file(@path).target(target || @project.name).declaration if recipe.target
+      CMake::AST.parse_file(@path).target(target || @project.primary_target).declaration if recipe.target
       recipe.requires.each { |dependency| install_recipe(dependency) }
-      consumer = target || @project.name
+      consumer = target || @project.primary_target
       key = recipe.target ? "use:#{name}:#{consumer}" : "use:#{name}"
       detail = recipe.target ? "Recipe `#{name}` (`#{recipe.revision}`) links `#{recipe.target}` to `#{consumer}`." : "Recipe `#{name}` (`#{recipe.revision}`) provides build-time functions."
       edit(key, "Install #{name} recipe", detail) do |document|
         recipe.apply(document)
         if recipe.target
-          document.target(target || @project.name).links.add(ARG.word(recipe.target))
+          document.target(target || @project.primary_target).links.add(ARG.word(recipe.target))
         elsif target
           raise Error, "#{name} exposes build functions rather than a link target"
         end
