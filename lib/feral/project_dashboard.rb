@@ -16,7 +16,7 @@ module Feral
     def run
       if !@prompt && @input.tty? && @out.tty? && ENV['TERM'] != 'dumb'
         require_relative 'dashboard_workspace'
-        return DashboardWorkspace.new(@context, input: @input, out: @out, capabilities: -> { capabilities }).run
+        return DashboardWorkspace.new(@context, input: @input, out: @out, capabilities: ->(project) { capabilities(project) }).run
       end
       render
       return 0 unless @prompt || (@input.tty? && @out.tty?)
@@ -70,9 +70,9 @@ module Feral
       end
     end
 
-    def capabilities
-      inspector = ModuleInspection.new(@project)
-      Modules.all.select { |entry| entry.languages.include?(@project.language) }.map do |entry|
+    def capabilities(project = @project)
+      inspector = ModuleInspection.new(project)
+      Modules.all.select { |entry| entry.languages.include?(project.language) }.map do |entry|
         inspector.inspect(entry)
       rescue Error, SystemCallError, CMake::AST::ParseError, CMake::AST::EditError => error
         ModuleInspection::Result.new(name: entry.name, state: "unverified", details: [error.message])

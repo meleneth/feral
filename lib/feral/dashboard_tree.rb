@@ -5,10 +5,10 @@ module Feral
   # Expansion state belongs to the path, not the target identity.
   class DashboardTree
     class Node
-      attr_reader :label, :info, :details
+      attr_reader :label, :info, :details, :action
 
-      def initialize(label:, info: [], details: [], children: nil)
-        @label, @info, @details, @children = label, info, details, children
+      def initialize(label:, info: [], details: [], children: nil, action: nil)
+        @label, @info, @details, @children, @action = label, info, details, children, action
       end
 
       def branch? = !@children.nil?
@@ -17,7 +17,7 @@ module Feral
 
     Row = Struct.new(:node, :key, :path, :depth, :expanded, keyword_init: true) do
       def label
-        marker = node.branch? ? (expanded ? "- " : "+ ") : "  "
+        marker = node.branch? ? (expanded ? "- " : "+ ") : (node.action ? "* " : "  ")
         "#{'  ' * depth}#{marker}#{node.label}"
       end
     end

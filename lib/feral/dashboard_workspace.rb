@@ -59,9 +59,10 @@ module Feral
           when "\e[C", "l" then open_node if @nav.focus.zero?
           when "\e[D", "h" then close_node if @nav.focus.zero?
           when "\r", "\n" then toggle_node if @nav.focus.zero?
-          when "r" then refresh
+          when "r" then reload_project
           when "c" then interrogate if @project.language == "cpp"
           end
+          break if @quit
         end
       end
       0
@@ -72,43 +73,116 @@ module Feral
 
     private
 
+    def reload_project
+      project = Project.new(@project.path)
+      @context = Invocation.new(project: project, configuration: project.active, command: "status")
+      @project = project
+      refresh
+    rescue Error, SystemCallError => error
+      @notice = error.message
+    end
+
     def refresh
       @nav = Navigation.new
       @evaluated = nil
       @evaluation_error = nil
-      @entries = []
+      @evaluation_index = nil
+      @notice = nil
       @tree = DashboardTree.new
-      add("Overview", ["Project: #{@project.name}", "Language: #{@project.language}",
+      node = DashboardTree::Node
+      overview = ["Project: #{@project.name}", "Language: #{@project.language}",
         "Root: #{@project.root}", "Configuration: #{@context.configuration}",
-        "Manifest schema: #{@project.metadata['schema']}"],
-        @project.metadata.fetch("runtime", {}).map { |key, value| "#{key}: #{value.inspect}" })
-      add("Build layout", @project.build_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" },
-        @project.dependency_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" })
-      if @project.language == "cpp"
-        inventory = CMakeInventory.new(@project.root)
-        DashboardTree.cmake(inventory).each { |node| @tree.roots << node }
-        @evaluation_index = @tree.roots.length
-        @tree.roots << evaluation_node
-      else
-        inspector = DashboardScreens.fetch(@project.language).new(@context, out: StringIO.new, paint: ->(v, _) { v }).inspector
-        inspector.new(@project.root).read.each do |group, items|
-          add(group.to_s, ["#{items.size} declared entries"], items.map(&:to_s))
-        end
+        "Manifest schema: #{@project.metadata['schema']}", *git_summary]
+      %w[Dockerfile .gitlab-ci.yml].each do |file|
+        overview << "#{file}: #{File.file?(File.join(@project.root, file)) ? 'present' : 'not present'}"
       end
-      results = @capabilities.call
-      add("Capabilities", results.group_by(&:state).map { |state, items| "#{state}: #{items.size}" },
-        results.map { |result| "#{result.name}: #{result.state}" })
-      results.each { |result| add("  #{result.name}", [result.state, *result.details], Modules.fetch(result.name).info.lines.map(&:chomp)) }
-    rescue Error, SystemCallError, CMake::AST::ParseError => error
-      add("Inspection error", [error.message], [])
+      summary = []
+      add("Overview", overview, summary)
+      profiles = @project.configurations.map do |profile|
+        node.new(label: "#{profile}#{profile == @context.configuration ? ' [active]' : ''}",
+          info: ["Build configuration: #{profile}", "Enter to activate"], action: -> { activate(profile) })
+      end
+      @tree.roots << node.new(label: "Build profiles (#{profiles.size})", info: ["Select a profile and press Enter."], children: profiles)
+      add("Build layout", @project.build_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" },
+        @project.dependency_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" } +
+        @project.metadata.fetch("runtime", {}).map { |key, value| "Runtime #{key}: #{value.inspect}" })
+      begin
+        if @project.language == "cpp"
+          inventory = CMakeInventory.new(@project.root)
+          summary << "CMake: #{inventory.files.size} files | #{inventory.targets.size} targets | #{inventory.dependencies.size} dependency declarations"
+          summary << "Executables: #{inventory.targets.select { |entry| entry.kind == :executable }.map(&:name).uniq.join(', ')}"
+          summary << "Libraries: #{inventory.targets.select { |entry| entry.kind == :library }.map(&:name).uniq.join(', ')}"
+          summary.concat(inventory.errors)
+          @tree.roots.concat(DashboardTree.cmake(inventory))
+          @evaluation_index = @tree.roots.length
+          @tree.roots << evaluation_node
+        else
+          inspector = DashboardScreens.fetch(@project.language).new(@context, out: StringIO.new, paint: ->(v, _) { v }).inspector
+          inspector.new(@project.root).read.each do |group, items|
+            summary << "#{group}: #{items.size} entries"
+            @tree.roots << node.new(label: "#{group} (#{items.size})", details: items.map(&:to_s),
+              children: items.map { |item| node.new(label: item.to_s, info: [group.to_s, item.to_s]) })
+          end
+          @tree.roots << node.new(label: "Interrogate installed dependencies", info: ["Enter to inspect installed packages"], action: -> { interrogate_native })
+        end
+      rescue Error, SystemCallError, CMake::AST::ParseError, CMake::AST::EditError => error
+        add("Native inspection error", [error.message], [])
+      end
+      begin
+        results = @capabilities.call(@project)
+        groups = results.group_by(&:state).sort
+        summary << "Capabilities: #{groups.map { |state, items| "#{items.size} #{state}" }.join(' | ')}"
+        @tree.roots << node.new(label: "Capabilities (#{results.size})",
+          info: groups.map { |state, items| "#{state}: #{items.size}" },
+          details: results.map { |result| "#{result.name}: #{result.state}" },
+          children: results.map { |result| node.new(label: "#{result.name} [#{result.state}]", info: [result.state, *result.details], details: Modules.fetch(result.name).info.lines.map(&:chomp)) })
+      rescue Error, SystemCallError, CMake::AST::ParseError, CMake::AST::EditError => error
+        add("Capability inspection error", [error.message], [])
+      end
+      summary << ""
+      summary << "Navigate: Up/Down selects, Right or Enter expands, Left returns."
+      summary << "Tab switches panes. Enter activates items marked *."
+      summary << "CMake configuration: press c or select Evaluated targets." if @project.language == "cpp"
+      @tree.roots << node.new(label: "Refresh project", action: -> { reload_project })
+      @tree.roots << node.new(label: "Quit", action: -> { @quit = true })
+    end
+
+    def git_summary
+      branch, status = Open3.capture2e("git", "-C", @project.root, "rev-parse", "--abbrev-ref", "HEAD")
+      return ["Git: unavailable"] unless status.success?
+      changes, status = Open3.capture2e("git", "-C", @project.root, "status", "--porcelain")
+      ["Git: #{branch.strip} / #{status.success? ? (changes.empty? ? 'clean' : 'modified') : 'unknown'}"]
+    rescue SystemCallError
+      ["Git: unavailable"]
+    end
+
+    def activate(profile)
+      GitRepository.new(@project.root).assert_clean!
+      @project.activate(profile)
+      reload_project
+    rescue Error, SystemCallError => error
+      @notice = error.message
+    end
+
+    def interrogate_native
+      argv = NativeInterrogation.command(@project.language)
+      @out.print "\e[H\e[2JRun #{argv.shelljoin}? [y/N] "
+      @out.flush
+      return unless %w[y Y].include?(read_key)
+      items = NativeInterrogation.run(@project)
+      add("Installed snapshot", ["#{items.size} entries"], items)
+      @nav.select(@tree.visible.size - 1, @heights[0])
+    rescue Error, SystemCallError => error
+      @notice = error.message
     end
 
     def evaluation_node
       return DashboardTree.evaluated(@evaluated) if @evaluated
-      DashboardTree::Node.new(label: "Evaluated targets", info: ["No evaluated snapshot", "Press c to configure explicitly.", *@evaluation_error], details: ["CMake may execute project code and download dependencies."])
+      DashboardTree::Node.new(label: "Evaluated targets", info: ["No evaluated snapshot", "Press c to configure explicitly.", *@evaluation_error], details: ["CMake may execute project code and download dependencies."], action: -> { interrogate })
     end
 
     def interrogate
+      return unless @evaluation_index
       @out.print "\e[H\e[2J"
       @out.puts "Configure #{@context.configuration} in #{@context.build_dir}?"
       @out.puts "CMake may execute project code and download dependencies."
@@ -147,6 +221,7 @@ module Feral
 
     def open_node
       row = @tree.visible.fetch(@nav.selection)
+      return row.node.action.call if row.node.action
       return unless row.node.branch?
       if @tree.expanded?(row)
         next_row = @tree.visible[@nav.selection + 1]
@@ -168,7 +243,9 @@ module Feral
 
     def toggle_node
       row = @tree.visible.fetch(@nav.selection)
-      if row.node.branch?
+      if row.node.action
+        row.node.action.call
+      elsif row.node.branch?
         @tree.expanded?(row) ? @tree.collapse(row) : @tree.expand(row)
       else
         @nav.tab
@@ -211,10 +288,10 @@ module Feral
         @out.flush
         return
       end
-      left = [cols / 3, 34].min
+      left = [cols / 3, 48].min
       right = cols - left - 1
-      top = (rows - 6) / 2
-      bottom = rows - top - 6
+      top = (rows - 7) * 2 / 3
+      bottom = rows - top - 7
       @heights = [top, top, bottom]
       widths = [left, right, cols]
       @lines = lines.each_with_index.map do |items, index|
@@ -225,7 +302,8 @@ module Feral
       top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
       @out.puts heading(2, cols)
       bottom.times { |row| @out.puts cell(2, row, cols) }
-      @out.print fit("Tab: focus | Arrows: tree | c: configure | r: refresh | q: quit", cols)
+      @out.puts fit(@notice || "Tab: focus | Up/Down: select | Left/Right: tree | Enter: open", cols)
+      @out.print fit("c: configure (C++) | r: refresh | q: quit", cols)
       @out.flush
     end
 
