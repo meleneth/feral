@@ -235,7 +235,7 @@ module Feral
       roots = @tree.roots.select { |root| ["Targets", "Evaluated targets"].include?(root.label) && root.branch? }
       matches = roots.flat_map do |root|
         root.children.select { |target| target.label.downcase.include?(query.downcase) }.map do |target|
-          DashboardTree::Node.new(label: "#{target.label} [#{root.label}]", info: target.info, details: target.details,
+          DashboardTree::Node.new(label: "#{target.label} [#{root.label}]", info: target.info, details: target.details, topology: target.topology,
             children: target.branch? ? -> { target.children } : nil)
         end
       end
@@ -314,11 +314,11 @@ module Feral
       @tree.roots << DashboardTree::Node.new(label: label, info: info, details: bespoke)
     end
 
-    def lines
+    def lines(width: 60)
       visible = @tree.visible
       row = visible.fetch(@nav.selection)
       node = row.node
-      [visible.map(&:label), ["Path: #{row.path.map(&:label).join(' / ')}", *node.info], @page ? @page.visualize(row) : node.details]
+      [visible.map(&:label), ["Path: #{row.path.map(&:label).join(' / ')}", *node.info], @page ? @page.visualize(row, width: width) : node.details]
     end
 
     def open_node
@@ -392,7 +392,7 @@ module Feral
       end
       if frame.usable?
         @heights = frame.heights
-        @lines = frame.prepare(lines)
+        @lines = frame.prepare(lines(width: frame.rects[2].w - 4))
         @nav.reflow(@lines.map(&:length), @heights)
         frame.compose(project: @project.name, configuration: @context.configuration,
           git: @git_status, pages: @pages.map(&:title), active_page: @page_index,

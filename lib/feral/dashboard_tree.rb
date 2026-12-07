@@ -5,10 +5,10 @@ module Feral
   # Expansion state belongs to the path, not the target identity.
   class DashboardTree
     class Node
-      attr_reader :label, :info, :details, :action
+      attr_reader :label, :info, :details, :action, :topology
 
-      def initialize(label:, info: [], details: [], children: nil, action: nil)
-        @label, @info, @details, @children, @action = label, info, details, children, action
+      def initialize(label:, info: [], details: [], children: nil, action: nil, topology: nil)
+        @label, @info, @details, @children, @action, @topology = label, info, details, children, action, topology
       end
 
       def branch? = !@children.nil?
@@ -91,6 +91,8 @@ module Feral
         Node.new(label: target.name, info: ["Evaluated CMake target", "Type: #{target.type}", "ID: #{id}",
           "Dependencies: #{dependencies.size}", "Used by: #{dependents.size}", "Sources: #{sources.size}", "Artifacts: #{artifacts.size}"],
           details: ["Sources:", *sources.map(&:to_s), "Artifacts:", *artifacts.map(&:to_s)],
+          topology: {kind: "Evaluated build dependencies", incoming: dependents.map { |key| targets.fetch(key).name },
+            outgoing: dependencies.map { |key| targets[key]&.name || "#{key} [unresolved]" }},
           children: children.empty? ? nil : children)
       end
       Node.new(label: "Evaluated targets", info: ["Configuration: #{configuration.name}", "#{targets.size} targets",
@@ -126,7 +128,9 @@ module Feral
             end
           end
         end
-        Node.new(label: name, info: info, details: details, children: children)
+        Node.new(label: name, info: info, details: details, children: children,
+          topology: {kind: "Static link declarations", incoming: links.keys.select { |key| links[key].any? { |entry| entry.arguments.include?(name) } },
+            outgoing: edges.flat_map(&:arguments).reject { |arg| LINK_KEYWORDS.include?(arg) }.uniq})
       end
       target_root = Node.new(label: "Targets", info: ["#{targets.size} distinct declared names", *inventory.errors],
         details: ["Expand targets to follow declared link paths. Cycles terminate explicitly."],
