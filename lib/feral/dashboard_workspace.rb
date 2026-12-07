@@ -1,6 +1,7 @@
 require "io/console"
 require "stringio"
 require_relative "dashboard_tree"
+require_relative "dashboard_pages"
 
 module Feral
   class DashboardWorkspace
@@ -59,6 +60,8 @@ module Feral
           when "\e[C", "l" then open_node if @nav.focus.zero?
           when "\e[D", "h" then close_node if @nav.focus.zero?
           when "\r", "\n" then toggle_node if @nav.focus.zero?
+          when "1", "2", "3", "4", "5" then switch_page(key.to_i - 1)
+          when "`", "~" then console
           when "r" then reload_project
           when "c" then interrogate if @project.language == "cpp"
           end
@@ -89,6 +92,7 @@ module Feral
       @evaluation_index = nil
       @notice = nil
       @tree = DashboardTree.new
+      @pages = nil
       node = DashboardTree::Node
       overview = ["Project: #{@project.name}", "Language: #{@project.language}",
         "Root: #{@project.root}", "Configuration: #{@context.configuration}",
@@ -145,6 +149,52 @@ module Feral
       summary << "CMake configuration: press c or select Evaluated targets." if @project.language == "cpp"
       @tree.roots << node.new(label: "Refresh project", action: -> { reload_project })
       @tree.roots << node.new(label: "Quit", action: -> { @quit = true })
+      @pages = DashboardPages.partition(@tree.roots, evaluation_index: @evaluation_index, navigation: Navigation)
+      @evaluation_index = @pages[1].evaluation_index
+      switch_page(0)
+    end
+
+    def switch_page(index)
+      return unless @pages && @pages[index]
+      @page_index = index
+      @page = @pages[index]
+      @tree, @nav = @page.tree, @page.navigation
+    end
+
+    def console
+      @out.print "\e[H\e[2J"
+      @out.puts "FERAL CONSOLE | #{@project.name} | #{@context.configuration}"
+      @out.puts "Commands: status, explain build, explain run, configure, build, test, check, lint"
+      @out.puts "Empty line or Escape returns. Commands use Feral, not a shell."
+      @out.print "> "
+      @out.flush
+      command = @input.cooked { @input.gets }.to_s.strip
+      return if command.empty? || command == "\e"
+      args = Shellwords.split(command)
+      allowed = %w[status configure build test check lint]
+      unless (args.length == 1 && allowed.include?(args.first)) || (args.length == 2 && args.first == "explain" && %w[build run test configure].include?(args.last))
+        @notice = "Unsupported console command"
+        return
+      end
+      if %w[configure build test check lint].include?(args.first)
+        @out.print "May execute project code. Proceed? [y/N] "
+        @out.flush
+        return unless %w[y Y].include?(read_key)
+      end
+      @out.print "\e[?25h\e[?1049l"
+      @out.flush
+      begin
+        @input.cooked do
+          CLI.run(args + ["--project", @project.path, "--configuration", @context.configuration], program: "feral", out: @out, err: @out)
+          @out.print "\nPress Enter to return"
+          @out.flush
+          @input.gets
+        end
+      ensure
+        @out.print "\e[?1049h\e[?25l"
+      end
+    rescue ArgumentError, Error, SystemCallError => error
+      @notice = error.message
     end
 
     def git_summary
@@ -170,6 +220,7 @@ module Feral
       @out.flush
       return unless %w[y Y].include?(read_key)
       items = NativeInterrogation.run(@project)
+      switch_page(1)
       add("Installed snapshot", ["#{items.size} entries"], items)
       @nav.select(@tree.visible.size - 1, @heights[0])
     rescue Error, SystemCallError => error
@@ -183,6 +234,7 @@ module Feral
 
     def interrogate
       return unless @evaluation_index
+      switch_page(1)
       @out.print "\e[H\e[2J"
       @out.puts "Configure #{@context.configuration} in #{@context.build_dir}?"
       @out.puts "CMake may execute project code and download dependencies."
@@ -216,7 +268,7 @@ module Feral
       visible = @tree.visible
       row = visible.fetch(@nav.selection)
       node = row.node
-      [visible.map(&:label), ["Path: #{row.path.map(&:label).join(' / ')}", *node.info], node.details]
+      [visible.map(&:label), ["Path: #{row.path.map(&:label).join(' / ')}", *node.info], @page ? @page.visualize(row) : node.details]
     end
 
     def open_node
@@ -281,8 +333,8 @@ module Feral
       rows = 24 if rows.zero?
       cols = 80 if cols.zero?
       @out.print "\e[H\e[2J"
-      if rows < 12 || cols < 45
-        @out.print "Terminal too small (45 x 12 required). Q quits."
+      if rows < 16 || cols < 60
+        @out.print "Terminal too small (60 x 16 required). Q quits."
         @heights = [1, 1, 1]
         @lines = lines
         @out.flush
@@ -290,32 +342,37 @@ module Feral
       end
       left = [cols / 3, 48].min
       right = cols - left - 1
-      top = (rows - 7) * 2 / 3
-      bottom = rows - top - 7
+      top = (rows - 9) * 2 / 3
+      bottom = rows - top - 9
       @heights = [top, top, bottom]
       widths = [left, right, cols]
       @lines = lines.each_with_index.map do |items, index|
         index.zero? ? items : items.flat_map { |item| clean(item).scan(/.{1,#{widths[index] - 2}}/).then { |parts| parts.empty? ? [""] : parts } }
       end
       @out.puts fit("FERAL / #{@project.name} | #{@context.configuration}", cols)
+      @out.puts fit(@pages.each_with_index.map { |page, index| index == @page_index ? "[#{index + 1} #{page.title}]" : "#{index + 1} #{page.title}" }.join("  "), cols)
+      @out.puts fit("-" * cols, cols)
       @out.puts heading(0, left) + " " + heading(1, right)
       top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
       @out.puts heading(2, cols)
       bottom.times { |row| @out.puts cell(2, row, cols) }
       @out.puts fit(@notice || "Tab: focus | Up/Down: select | Left/Right: tree | Enter: open", cols)
-      @out.print fit("c: configure (C++) | r: refresh | q: quit", cols)
+      @out.print fit("1-5: screens | `: console | c: configure | r: refresh | q: quit", cols)
       @out.flush
     end
 
     def heading(index, width)
       marker = @nav.focus == index ? "> " : "  "
-      fit("#{marker}#{PANES[index]} [#{@lines[index].length}]", width)
+      label = index == 2 && @page ? @page.visual_title : PANES[index]
+      value = fit("#{marker}#{label} [#{@lines[index].length}]", width)
+      @nav.focus == index && !ENV.key?("NO_COLOR") ? "\e[7m#{value}\e[0m" : value
     end
 
     def cell(index, row, width)
       offset = @nav.offsets[index] + row
       selected = index.zero? && offset == @nav.selection
-      fit("#{selected ? '>' : ' '} #{@lines[index][offset]}", width)
+      value = fit("#{selected ? '>' : ' '} #{@lines[index][offset]}", width)
+      selected && !ENV.key?("NO_COLOR") ? "\e[7m#{value}\e[0m" : value
     end
   end
 end
