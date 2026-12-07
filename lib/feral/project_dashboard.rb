@@ -14,6 +14,10 @@ module Feral
     end
 
     def run
+      if !@prompt && @input.tty? && @out.tty? && ENV['TERM'] != 'dumb'
+        require_relative 'dashboard_workspace'
+        return DashboardWorkspace.new(@context, input: @input, out: @out, capabilities: -> { capabilities }).run
+      end
       render
       return 0 unless @prompt || (@input.tty? && @out.tty?)
       unless @prompt
