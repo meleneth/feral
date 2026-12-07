@@ -58,6 +58,8 @@ module Feral
 
     def self.evaluated(configuration)
       targets = configuration.targets.to_h { |target| [target.id, target] }
+      reverse = Hash.new { |hash, key| hash[key] = [] }
+      targets.each_value { |target| target.dependency_ids.each { |id| reverse[id] << target.id } }
       build = nil
       build = lambda do |id, ancestors|
         target = targets[id]
@@ -74,6 +76,12 @@ module Feral
             dependencies.map { |dependency| build.call(dependency, ancestors + [id]) }
           })
         end
+        dependents = reverse[id].uniq
+        unless dependents.empty?
+          children << Node.new(label: "Used by (#{dependents.size})", children: -> {
+            dependents.map { |dependent| build.call(dependent, ancestors + [id]) }
+          })
+        end
         {"Sources"=>sources, "Artifacts"=>artifacts}.each do |label, items|
           next if items.empty?
           children << Node.new(label: "#{label} (#{items.size})", details: items.map(&:to_s), children: -> {
@@ -81,7 +89,7 @@ module Feral
           })
         end
         Node.new(label: target.name, info: ["Evaluated CMake target", "Type: #{target.type}", "ID: #{id}",
-          "Dependencies: #{dependencies.size}", "Sources: #{sources.size}", "Artifacts: #{artifacts.size}"],
+          "Dependencies: #{dependencies.size}", "Used by: #{dependents.size}", "Sources: #{sources.size}", "Artifacts: #{artifacts.size}"],
           details: ["Sources:", *sources.map(&:to_s), "Artifacts:", *artifacts.map(&:to_s)],
           children: children.empty? ? nil : children)
       end

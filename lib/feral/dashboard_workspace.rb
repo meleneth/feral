@@ -80,6 +80,7 @@ module Feral
           when "\r", "\n" then toggle_node if @nav.focus.zero?
           when "1", "2", "3", "4", "5" then switch_page(key.to_i - 1)
           when "`", "~" then @console.toggle
+          when "/" then search_targets if @page_index == 1
           when "r" then reload_project
           when "c" then interrogate if @project.language == "cpp"
           end
@@ -122,8 +123,19 @@ module Feral
       summary = []
       add("Overview", overview, summary)
       profiles = @project.configurations.map do |profile|
+        invocation = Invocation.new(project: @project, configuration: profile, command: "status")
+        details = ["Platform: #{invocation.platform}", "Build directory: #{invocation.build_dir}"]
+        if @project.language == "cpp"
+          details << "CMake configuration: #{invocation.cmake_config}"
+          begin
+            details.concat(invocation.configure_options)
+          rescue Error => error
+            details << error.message
+          end
+        end
+        details << "Build directory exists: #{File.directory?(invocation.build_dir) ? 'yes' : 'no'}"
         node.new(label: "#{profile}#{profile == @context.configuration ? ' [active]' : ''}",
-          info: ["Build configuration: #{profile}", "Enter to activate"], action: -> { activate(profile) })
+          info: ["Build configuration: #{profile}", "Enter to activate", *details], details: details, action: -> { activate(profile) })
       end
       @tree.roots << node.new(label: "Build profiles (#{profiles.size})", info: ["Select a profile and press Enter."], children: profiles)
       add("Build layout", @project.build_layout.map { |key, value| "#{key}: #{Array(value).join(', ')}" },
@@ -168,7 +180,7 @@ module Feral
       summary << "CMake configuration: press c or select Evaluated targets." if @project.language == "cpp"
       @tree.roots << node.new(label: "Refresh project", action: -> { reload_project })
       @tree.roots << node.new(label: "Quit", action: -> { @quit = true })
-      @pages = DashboardPages.partition(@tree.roots, evaluation_index: @evaluation_index, navigation: Navigation)
+      @pages = DashboardPages.partition(@tree.roots, evaluation_index: @evaluation_index, navigation: Navigation, navigate: method(:switch_page))
       @evaluation_index = @pages[1].evaluation_index
       switch_page(0)
     end
@@ -201,12 +213,37 @@ module Feral
       argv = [RbConfig.ruby, executable, *args, "--project", @project.path, "--configuration", @context.configuration]
       @console.append("Running #{args.shelljoin} ...")
       draw
-      output, status = Open3.capture2e(*argv, chdir: @project.root)
-      @console.append(output)
-      @console.append("Exit: #{status.exitstatus}")
+      Open3.popen2e(*argv, chdir: @project.root) do |stdin, output, child|
+        stdin.close
+        output.each_line do |line|
+          @console.append(line)
+          draw
+        end
+        @console.append("Exit: #{child.value.exitstatus}")
+      end
       @git_status = git_summary.first
     rescue ArgumentError, Error, SystemCallError => error
       @console.append(error.message)
+    end
+
+    def search_targets
+      clear_screen
+      @out.print "Search target names (empty cancels): "
+      @out.flush
+      query = @input.cooked { @input.gets }.to_s.strip
+      return if query.empty?
+      roots = @tree.roots.select { |root| ["Targets", "Evaluated targets"].include?(root.label) && root.branch? }
+      matches = roots.flat_map do |root|
+        root.children.select { |target| target.label.downcase.include?(query.downcase) }.map do |target|
+          DashboardTree::Node.new(label: "#{target.label} [#{root.label}]", info: target.info, details: target.details,
+            children: target.branch? ? -> { target.children } : nil)
+        end
+      end
+      result = DashboardTree::Node.new(label: "Search: #{query} (#{matches.size})", info: ["Matching declared and evaluated target names"], children: matches)
+      @tree.roots << result
+      index = @tree.visible.size - 1
+      @nav.select(index, @heights[0])
+      @tree.expand(@tree.visible.fetch(index))
     end
 
     def git_summary
@@ -286,7 +323,6 @@ module Feral
 
     def open_node
       row = @tree.visible.fetch(@nav.selection)
-      return row.node.action.call if row.node.action
       return unless row.node.branch?
       if @tree.expanded?(row)
         next_row = @tree.visible[@nav.selection + 1]
@@ -364,7 +400,7 @@ module Feral
         frame.overlay(@console) if @console.open?
       end
       @out.print DashboardTheme.pen if DashboardTheme.enabled?(@out)
-      @out.print "\e[H\e[2J"
+      @out.print "\e[H"
       @out.print frame.render(out: @out)
       @out.flush
     end

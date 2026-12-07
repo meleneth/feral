@@ -12,13 +12,18 @@ module Feral
       end
     end
 
-    def self.partition(roots, evaluation_index:, navigation:)
+    def self.partition(roots, evaluation_index:, navigation:, navigate: nil)
       overview = roots.select { |n| n.label == "Overview" || n.label == "Build layout" }
       profiles = roots.select { |n| n.label.start_with?("Build profiles") }
       capabilities = roots.select { |n| n.label.start_with?("Capabilities") || n.label == "Capability inspection error" }
       actions = roots.select { |n| %w[Refresh\ project Quit].include?(n.label) }
       native = roots - overview - profiles - capabilities - actions
       node = DashboardTree::Node
+      if navigate
+        overview += [["Native explorer", 1, "Inspect declared and evaluated target relationships"], ["Build profiles", 2, "Compare and activate configurations"], ["Quality & capabilities", 3, "Inspect engineering capability status"], ["Actions", 4, "Run Feral commands"]].map do |label, index, description|
+          node.new(label: label, info: [description, "Enter to open screen"], details: [description], action: -> { navigate.call(index) })
+        end
+      end
       [
         Page.new("Home", overview, navigation: navigation, visual_title: "Project summary"),
         Page.new("Native", native.empty? ? [node.new(label: "No native inventory")] : native,
@@ -33,7 +38,7 @@ module Feral
           end
         end,
         Page.new("Profiles", profiles, navigation: navigation, visual_title: "Configuration matrix") do |row|
-          profiles.flat_map { |root| root.children.map { |child| "#{child.label.include?('[active]') ? '●' : '○'} #{child.label}" } } + ["", *row.node.details]
+          profiles.flat_map { |root| root.children.flat_map { |child| ["#{child.label.include?('[active]') ? '●' : '○'} #{child.label}", *child.details.map { |detail| "    #{detail}" }, ""] } }
         end,
         Page.new("Quality", capabilities.empty? ? [node.new(label: "No capabilities")] : capabilities,
           navigation: navigation, visual_title: "Capability distribution") do |row|
@@ -45,7 +50,7 @@ module Feral
           [*bars, "", *row.node.details]
         end,
         Page.new("Actions", actions, navigation: navigation, visual_title: "Command guide") do |_row|
-          ["\u0060 opens the Feral console", "c configures CMake (confirmation required)", "r reloads project metadata", "q exits", "1–5 switch screens"]
+          ["\u0060 opens the Feral console", "c configures CMake (confirmation required)", "r reloads project metadata", "q exits", "1-5 switch screens"]
         end
       ]
     end

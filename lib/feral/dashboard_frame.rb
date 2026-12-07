@@ -60,7 +60,7 @@ module Feral
       end
       put(0, @rows - 3, " #{notice || 'Ready'}", width: @cols, fg: notice ? :warning : :good, bg: :panel)
       put(0, @rows - 2, " Tab: focus   Arrows: navigate   Enter: open   PgUp/PgDn: scroll", width: @cols, fg: :muted, bg: :panel)
-      put(0, @rows - 1, " 1-5: screens   \u0060: console   c: configure   r: refresh   q: quit", width: @cols, fg: :muted, bg: :panel)
+      put(0, @rows - 1, " 1-5: screens  /: search  \u0060: console  c: configure  r: refresh  q: quit", width: @cols, fg: :muted, bg: :panel)
     end
 
     def overlay(console)
@@ -86,16 +86,16 @@ module Feral
       unless usable?
         put(0, 0, "Terminal too small (60 x 18 required). Resize or press q.", width: @cols, fg: :warning)
       end
-      return plain.gsub("\n", "\r\n") unless DashboardTheme.enabled?(out)
-      @cells.map do |row|
+      return plain.lines.map.with_index { |line, index| "\e[#{index + 1};1H#{line.chomp}" }.join unless DashboardTheme.enabled?(out)
+      @cells.map.with_index do |row, index|
         last = nil
-        row.map do |cell|
+        "\e[#{index + 1};1H" + row.map do |cell|
           pair = [cell.fg, cell.bg]
           prefix = pair == last ? "" : DashboardTheme.pen(foreground: cell.fg, background: cell.bg)
           last = pair
           prefix + cell.char
         end.join
-      end.join("\r\n") + DashboardTheme.pen
+      end.join + DashboardTheme.pen
     end
 
     private
@@ -113,7 +113,7 @@ module Feral
       case value.to_s
       when /conflicting|error|failed/i then :error
       when /incomplete|unverified|warning/i then :warning
-      when /installed|\[active\]|^Exit: 0$/i then :good
+      when /\binstalled\b|\[active\]|^Exit: 0$/i then :good
       else :text
       end
     end
