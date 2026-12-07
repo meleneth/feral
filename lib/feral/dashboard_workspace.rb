@@ -2,6 +2,7 @@ require "io/console"
 require "stringio"
 require_relative "dashboard_tree"
 require_relative "dashboard_pages"
+require_relative "dashboard_theme"
 
 module Feral
   class DashboardWorkspace
@@ -162,7 +163,7 @@ module Feral
     end
 
     def console
-      @out.print "\e[H\e[2J"
+      clear_screen
       @out.puts "FERAL CONSOLE | #{@project.name} | #{@context.configuration}"
       @out.puts "Commands: status, explain build, explain run, configure, build, test, check, lint"
       @out.puts "Empty line or Escape returns. Commands use Feral, not a shell."
@@ -181,7 +182,7 @@ module Feral
         @out.flush
         return unless %w[y Y].include?(read_key)
       end
-      @out.print "\e[?25h\e[?1049l"
+      @out.print "\e[0m\e[?25h\e[?1049l"
       @out.flush
       begin
         @input.cooked do
@@ -216,7 +217,8 @@ module Feral
 
     def interrogate_native
       argv = NativeInterrogation.command(@project.language)
-      @out.print "\e[H\e[2JRun #{argv.shelljoin}? [y/N] "
+      clear_screen
+      @out.print "Run #{argv.shelljoin}? [y/N] "
       @out.flush
       return unless %w[y Y].include?(read_key)
       items = NativeInterrogation.run(@project)
@@ -235,7 +237,7 @@ module Feral
     def interrogate
       return unless @evaluation_index
       switch_page(1)
-      @out.print "\e[H\e[2J"
+      clear_screen
       @out.puts "Configure #{@context.configuration} in #{@context.build_dir}?"
       @out.puts "CMake may execute project code and download dependencies."
       @out.print "Proceed? [y/N] "
@@ -244,7 +246,7 @@ module Feral
       @evaluated = nil
       @evaluation_error = nil
       begin
-        @out.print "\e[?25h\e[?1049l"
+        @out.print "\e[0m\e[?25h\e[?1049l"
         @out.flush
         @input.cooked do
           @evaluated = CMakeInterrogation.new(@context).run
@@ -332,7 +334,7 @@ module Feral
       rows, cols = @out.winsize
       rows = 24 if rows.zero?
       cols = 80 if cols.zero?
-      @out.print "\e[H\e[2J"
+      clear_screen
       if rows < 16 || cols < 60
         @out.print "Terminal too small (60 x 16 required). Q quits."
         @heights = [1, 1, 1]
@@ -349,30 +351,39 @@ module Feral
       @lines = lines.each_with_index.map do |items, index|
         index.zero? ? items : items.flat_map { |item| clean(item).scan(/.{1,#{widths[index] - 2}}/).then { |parts| parts.empty? ? [""] : parts } }
       end
-      @out.puts fit("FERAL / #{@project.name} | #{@context.configuration}", cols)
-      @out.puts fit(@pages.each_with_index.map { |page, index| index == @page_index ? "[#{index + 1} #{page.title}]" : "#{index + 1} #{page.title}" }.join("  "), cols)
-      @out.puts fit("-" * cols, cols)
+      @out.puts themed(fit("FERAL / #{@project.name} | #{@context.configuration}", cols), :title, :panel)
+      @out.puts themed(fit(@pages.each_with_index.map { |page, index| index == @page_index ? "[#{index + 1} #{page.title}]" : "#{index + 1} #{page.title}" }.join("  "), cols), :text, :panel)
+      @out.puts themed(fit("-" * cols, cols), :border)
       @out.puts heading(0, left) + " " + heading(1, right)
       top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
       @out.puts heading(2, cols)
       bottom.times { |row| @out.puts cell(2, row, cols) }
-      @out.puts fit(@notice || "Tab: focus | Up/Down: select | Left/Right: tree | Enter: open", cols)
-      @out.print fit("1-5: screens | `: console | c: configure | r: refresh | q: quit", cols)
+      @out.puts themed(fit(@notice || "Tab: focus | Up/Down: select | Left/Right: tree | Enter: open", cols), @notice ? :warning : :muted, :panel)
+      @out.print themed(fit("1-5: screens | `: console | c: configure | r: refresh | q: quit", cols), :muted, :panel)
       @out.flush
+    end
+
+    def clear_screen
+      @out.print DashboardTheme.pen if DashboardTheme.enabled?(@out)
+      @out.print "\e[H\e[2J"
+    end
+
+    def themed(value, foreground, background = :background)
+      DashboardTheme.paint(value, out: @out, foreground: foreground, background: background)
     end
 
     def heading(index, width)
       marker = @nav.focus == index ? "> " : "  "
       label = index == 2 && @page ? @page.visual_title : PANES[index]
       value = fit("#{marker}#{label} [#{@lines[index].length}]", width)
-      @nav.focus == index && !ENV.key?("NO_COLOR") ? "\e[7m#{value}\e[0m" : value
+      @nav.focus == index ? themed(value, :background, :focus) : themed(value, :muted, :panel)
     end
 
     def cell(index, row, width)
       offset = @nav.offsets[index] + row
       selected = index.zero? && offset == @nav.selection
       value = fit("#{selected ? '>' : ' '} #{@lines[index][offset]}", width)
-      selected && !ENV.key?("NO_COLOR") ? "\e[7m#{value}\e[0m" : value
+      selected ? themed(value, :text, :selection) : themed(value, :text, :background)
     end
   end
 end

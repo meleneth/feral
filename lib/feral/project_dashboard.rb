@@ -1,11 +1,9 @@
 require_relative "dashboard_screens"
+require_relative "dashboard_theme"
 
 module Feral
   # Static by default; CMake evaluation requires an explicit action.
   class ProjectDashboard
-    COLORS = { title: "5fcde4", good: "99e550", warning: "fbf236",
-               error: "ac3232", muted: "9badb7", text: "cbdbfc" }.freeze
-
     def initialize(context, out:, input: $stdin, prompt: nil)
       @context, @out, @input = context, out, input
       @project = context.project
@@ -143,10 +141,8 @@ module Feral
     end
 
     def paint(value, role)
-      # DB32, a Lospec palette in the Lospec500 collection.
-      return value unless @out.tty? && !ENV.key?("NO_COLOR") && ENV["TERM"] != "dumb"
-      rgb = COLORS.fetch(role).scan(/../).map { |part| part.to_i(16) }
-      "\e[38;2;#{rgb.join(';')}m#{value}\e[0m"
+      return value unless DashboardTheme.enabled?(@out)
+      "#{DashboardTheme.pen(foreground: role)}#{value}\e[0m"
     end
   end
 end
