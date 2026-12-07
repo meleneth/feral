@@ -3,6 +3,8 @@ require "stringio"
 require_relative "dashboard_tree"
 require_relative "dashboard_pages"
 require_relative "dashboard_theme"
+require_relative "dashboard_frame"
+require_relative "dashboard_console"
 
 module Feral
   class DashboardWorkspace
@@ -20,6 +22,14 @@ module Feral
         @offsets[1] = @offsets[2] = 0
         @offsets[0] = [@offsets[0], index].min
         @offsets[0] = [@offsets[0], index - height + 1].max
+      end
+      def reflow(lengths, heights)
+        @selection = @selection.clamp(0, [lengths[0] - 1, 0].max)
+        @offsets[0] = [@offsets[0], @selection].min
+        @offsets[0] = [@offsets[0], @selection - heights[0] + 1].max
+        @offsets.each_index do |index|
+          @offsets[index] = @offsets[index].clamp(0, [lengths[index] - heights[index], 0].max)
+        end
       end
       def tab(reverse: false)
         @focus = (@focus + (reverse ? -1 : 1)) % 3
@@ -40,6 +50,7 @@ module Feral
     def initialize(context, input:, out:, capabilities:)
       @context, @project, @input, @out = context, context.project, input, out
       @capabilities = capabilities
+      @console = DashboardConsole.new
       @nav = Navigation.new
       refresh
     end
@@ -50,6 +61,12 @@ module Feral
         loop do
           draw
           key = read_key
+          break if key.nil? || key == "\u0003"
+          next if key == :resize
+          if @console.open?
+            console_key(key)
+            next
+          end
           case key
           when "q", "\u0003", nil then break
           when "\t" then @nav.tab
@@ -62,7 +79,7 @@ module Feral
           when "\e[D", "h" then close_node if @nav.focus.zero?
           when "\r", "\n" then toggle_node if @nav.focus.zero?
           when "1", "2", "3", "4", "5" then switch_page(key.to_i - 1)
-          when "`", "~" then console
+          when "`", "~" then @console.toggle
           when "r" then reload_project
           when "c" then interrogate if @project.language == "cpp"
           end
@@ -92,12 +109,13 @@ module Feral
       @evaluation_error = nil
       @evaluation_index = nil
       @notice = nil
+      @git_status = git_summary.first
       @tree = DashboardTree.new
       @pages = nil
       node = DashboardTree::Node
       overview = ["Project: #{@project.name}", "Language: #{@project.language}",
         "Root: #{@project.root}", "Configuration: #{@context.configuration}",
-        "Manifest schema: #{@project.metadata['schema']}", *git_summary]
+        "Manifest schema: #{@project.metadata['schema']}", @git_status]
       %w[Dockerfile .gitlab-ci.yml].each do |file|
         overview << "#{file}: #{File.file?(File.join(@project.root, file)) ? 'present' : 'not present'}"
       end
@@ -162,40 +180,33 @@ module Feral
       @tree, @nav = @page.tree, @page.navigation
     end
 
-    def console
-      clear_screen
-      @out.puts "FERAL CONSOLE | #{@project.name} | #{@context.configuration}"
-      @out.puts "Commands: status, explain build, explain run, configure, build, test, check, lint"
-      @out.puts "Empty line or Escape returns. Commands use Feral, not a shell."
-      @out.print "> "
-      @out.flush
-      command = @input.cooked { @input.gets }.to_s.strip
-      return if command.empty? || command == "\e"
+    def console_key(key)
+      command = @console.handle(key)
+      return unless command
       args = Shellwords.split(command)
       allowed = %w[status configure build test check lint]
-      unless (args.length == 1 && allowed.include?(args.first)) || (args.length == 2 && args.first == "explain" && %w[build run test configure].include?(args.last))
-        @notice = "Unsupported console command"
+      unless (args.length == 1 && allowed.include?(args.first)) ||
+             (args.length == 2 && args.first == "explain" && %w[build run test configure].include?(args.last))
+        @console.append("Unsupported command. Try status, explain build, configure, build, test, check, lint.")
         return
       end
       if %w[configure build test check lint].include?(args.first)
-        @out.print "May execute project code. Proceed? [y/N] "
-        @out.flush
-        return unless %w[y Y].include?(read_key)
+        @console.append("May execute project code. Confirm [y/N].")
+        draw
+        return @console.append("Cancelled") unless %w[y Y].include?(read_key)
       end
-      @out.print "\e[0m\e[?25h\e[?1049l"
-      @out.flush
-      begin
-        @input.cooked do
-          CLI.run(args + ["--project", @project.path, "--configuration", @context.configuration], program: "feral", out: @out, err: @out)
-          @out.print "\nPress Enter to return"
-          @out.flush
-          @input.gets
-        end
-      ensure
-        @out.print "\e[?1049h\e[?25l"
-      end
+      # Capture native stdout/stderr without shell evaluation. Run the same
+      # packaged entrypoint as the CLI under the current Ruby environment.
+      executable = File.expand_path("../../exe/feral", __dir__)
+      argv = [RbConfig.ruby, executable, *args, "--project", @project.path, "--configuration", @context.configuration]
+      @console.append("Running #{args.shelljoin} ...")
+      draw
+      output, status = Open3.capture2e(*argv, chdir: @project.root)
+      @console.append(output)
+      @console.append("Exit: #{status.exitstatus}")
+      @git_status = git_summary.first
     rescue ArgumentError, Error, SystemCallError => error
-      @notice = error.message
+      @console.append(error.message)
     end
 
     def git_summary
@@ -311,6 +322,10 @@ module Feral
     end
 
     def read_key
+      size = @out.winsize
+      until IO.select([@input], nil, nil, 0.2)
+        return :resize if @out.winsize != size
+      end
       key = @input.getch
       return key unless key == "\e"
       while IO.select([@input], nil, nil, 0.04)
@@ -334,32 +349,23 @@ module Feral
       rows, cols = @out.winsize
       rows = 24 if rows.zero?
       cols = 80 if cols.zero?
-      clear_screen
-      if rows < 16 || cols < 60
-        @out.print "Terminal too small (60 x 16 required). Q quits."
+      frame = DashboardFrame.new(rows, cols)
+      unless frame.usable?
         @heights = [1, 1, 1]
         @lines = lines
-        @out.flush
-        return
       end
-      left = [cols / 3, 48].min
-      right = cols - left - 1
-      top = (rows - 9) * 2 / 3
-      bottom = rows - top - 9
-      @heights = [top, top, bottom]
-      widths = [left, right, cols]
-      @lines = lines.each_with_index.map do |items, index|
-        index.zero? ? items : items.flat_map { |item| clean(item).scan(/.{1,#{widths[index] - 2}}/).then { |parts| parts.empty? ? [""] : parts } }
+      if frame.usable?
+        @heights = frame.heights
+        @lines = frame.prepare(lines)
+        @nav.reflow(@lines.map(&:length), @heights)
+        frame.compose(project: @project.name, configuration: @context.configuration,
+          git: @git_status, pages: @pages.map(&:title), active_page: @page_index,
+          visual_title: @page.visual_title, lines: @lines, navigation: @nav, notice: @notice)
+        frame.overlay(@console) if @console.open?
       end
-      @out.puts themed(fit("FERAL / #{@project.name} | #{@context.configuration}", cols), :title, :panel)
-      @out.puts themed(fit(@pages.each_with_index.map { |page, index| index == @page_index ? "[#{index + 1} #{page.title}]" : "#{index + 1} #{page.title}" }.join("  "), cols), :text, :panel)
-      @out.puts themed(fit("-" * cols, cols), :border)
-      @out.puts heading(0, left) + " " + heading(1, right)
-      top.times { |row| @out.puts cell(0, row, left) + " " + cell(1, row, right) }
-      @out.puts heading(2, cols)
-      bottom.times { |row| @out.puts cell(2, row, cols) }
-      @out.puts themed(fit(@notice || "Tab: focus | Up/Down: select | Left/Right: tree | Enter: open", cols), @notice ? :warning : :muted, :panel)
-      @out.print themed(fit("1-5: screens | `: console | c: configure | r: refresh | q: quit", cols), :muted, :panel)
+      @out.print DashboardTheme.pen if DashboardTheme.enabled?(@out)
+      @out.print "\e[H\e[2J"
+      @out.print frame.render(out: @out)
       @out.flush
     end
 
@@ -368,22 +374,5 @@ module Feral
       @out.print "\e[H\e[2J"
     end
 
-    def themed(value, foreground, background = :background)
-      DashboardTheme.paint(value, out: @out, foreground: foreground, background: background)
-    end
-
-    def heading(index, width)
-      marker = @nav.focus == index ? "> " : "  "
-      label = index == 2 && @page ? @page.visual_title : PANES[index]
-      value = fit("#{marker}#{label} [#{@lines[index].length}]", width)
-      @nav.focus == index ? themed(value, :background, :focus) : themed(value, :muted, :panel)
-    end
-
-    def cell(index, row, width)
-      offset = @nav.offsets[index] + row
-      selected = index.zero? && offset == @nav.selection
-      value = fit("#{selected ? '>' : ' '} #{@lines[index][offset]}", width)
-      selected ? themed(value, :text, :selection) : themed(value, :text, :background)
-    end
   end
 end
