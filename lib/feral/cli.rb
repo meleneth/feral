@@ -84,6 +84,36 @@ module Feral
         out.puts context.configuration
         return 0
       end
+      if command == "docker" && !args.empty?
+        operation = args.shift
+        usage = "usage: docker stages | docker base-image STAGE IMAGE | docker user STAGE IDENTITY"
+        raise Error, usage unless (options.keys - [:project, :configuration]).empty?
+        raise Error, usage unless (operation == "stages" && args.empty?) ||
+          (%w[base-image user].include?(operation) && args.length == 2)
+        context = resolver.resolve(command, options)
+        editor = ProjectEditor.new(context.project)
+        if operation == "stages"
+          editor.docker_document.stages.each do |stage|
+            out.puts JSON.generate(index: stage.index, name: stage.name,
+              image: stage.from.image&.source,
+              users: stage.users.map { |user| user.identity&.source })
+          end
+        else
+          GitRepository.new(context.project.root).assert_clean!
+          raise Error, "docker editing is currently supported for C++ projects" unless context.project.language == "cpp"
+          selector = args.first.match?(/\A[0-9]+\z/) ? Integer(args.first, 10) : args.first
+          begin
+            if operation == "base-image"
+              editor.docker_base_image(selector, args.last)
+            else
+              editor.docker_user(selector, args.last)
+            end
+          rescue ArgumentError => error
+            raise Error, error.message
+          end
+        end
+        return 0
+      end
       if GENERATORS.include?(command)
         allowed = [:project, :configuration] + (%w[use codegen assets].include?(command) ? [:target] : [])
         raise Error, "unexpected options" unless (options.keys - allowed).empty?
