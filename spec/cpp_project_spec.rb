@@ -42,4 +42,24 @@ RSpec.describe Feral::CppProject do
       end
     end.to raise_error(ArgumentError, /duplicate target/)
   end
+  it "declares pinned external dependencies before linking their targets" do
+    files = described_class.build("demo") do
+      dependency :sml
+      dependency :catch2
+      source "src/main.cpp", "int main() { return 0; }\n"
+      executable :app, sources: ["src/main.cpp"], links: ["sml::sml"]
+    end
+    cmake = files.fetch("CMakeLists.txt")
+    expect(cmake).to include("v1.1.11", "v3.8.1", "sml::sml")
+    expect(cmake.index("FetchContent_MakeAvailable")).to be < cmake.index("add_executable")
+  end
+
+  it "rejects undeclared external targets" do
+    expect do
+      described_class.build("demo") do
+        source "src/main.cpp", ""
+        executable :app, sources: ["src/main.cpp"], links: ["sml::sml"]
+      end
+    end.to raise_error(ArgumentError, /expected library/)
+  end
 end

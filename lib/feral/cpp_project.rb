@@ -14,6 +14,7 @@ module Feral
       @sources = {}
       @targets = {}
       @tests = {}
+      @dependencies = {}
     end
 
     def source(path, body)
@@ -41,6 +42,17 @@ module Feral
       self
     end
 
+    # Explicit catalog: consumers choose the dependency, not arbitrary CMake.
+    def dependency(name)
+      key = name.to_s
+      raise ArgumentError, "duplicate dependency: #{key}" if @dependencies.key?(key)
+      @dependencies[key] = {
+        "sml" => ["https://github.com/boost-ext/sml.git", "v1.1.11", "sml::sml"],
+        "catch2" => ["https://github.com/catchorg/Catch2.git", "v3.8.1", "Catch2::Catch2WithMain"]
+      }.fetch(key) { raise ArgumentError, "unknown dependency: #{key}" }
+      self
+    end
+
     def files
       validate!
       doc = CMake::AST::Document.new
@@ -50,6 +62,13 @@ module Feral
       doc.append_command(:set, "CMAKE_CXX_STANDARD_REQUIRED", "ON")
       doc.append_command(:set, "CMAKE_CXX_EXTENSIONS", "OFF")
       doc.append_command(:set, "CMAKE_EXPORT_COMPILE_COMMANDS", "ON")
+      unless @dependencies.empty?
+        doc.append_command(:include, "FetchContent")
+        @dependencies.each do |name, (url, version, _target)|
+          doc.append_command(:FetchContent_Declare, name, "GIT_REPOSITORY", url, "GIT_TAG", version)
+        end
+        doc.append_command(:FetchContent_MakeAvailable, *@dependencies.keys)
+      end
       @targets.each do |name, target|
         if target[:kind] == :library
           doc.append_command(:add_library, name, "STATIC", *target[:sources])
@@ -85,16 +104,23 @@ module Feral
       raise ArgumentError, "duplicate target: #{key}" if @targets.key?(key)
       raise ArgumentError, "sources must be nonempty" unless sources.is_a?(Array) && !sources.empty? && sources.all? { |path| path.is_a?(String) } && sources.uniq == sources
       raise ArgumentError, "links must be an array" unless links.is_a?(Array)
-      @targets[key] = {kind: kind, sources: sources.map(&:dup), links: links.map { |link| identifier(link) }}
+      @targets[key] = {kind: kind, sources: sources.map(&:dup), links: links.map { |link| link_name(link) }}
       self
     end
 
+    def link_name(link)
+      value = link.to_s
+      return value if value.match?(/\A[A-Za-z][A-Za-z0-9_]*::[A-Za-z][A-Za-z0-9_]*\z/)
+      identifier(value)
+    end
+
     def validate!
+      external = @dependencies.values.map(&:last)
       raise ArgumentError, "no targets declared" if @targets.empty?
       @targets.each do |name, target|
         target[:sources].each { |path| raise ArgumentError, "#{name}: missing source #{path}" unless @sources.key?(path) }
         target[:links].each do |link|
-          raise ArgumentError, "#{name}: expected library #{link}" unless @targets.dig(link, :kind) == :library
+          raise ArgumentError, "#{name}: expected library #{link}" unless @targets.dig(link, :kind) == :library || external.include?(link)
         end
       end
       visiting = {}
@@ -102,7 +128,7 @@ module Feral
         raise ArgumentError, "cyclic target dependency: #{name}" if visiting[name] == :active
         return if visiting[name] == :done
         visiting[name] = :active
-        @targets.fetch(name)[:links].each { |link| visit.call(link) }
+        @targets.fetch(name)[:links].each { |link| visit.call(link) if @targets.key?(link) }
         visiting[name] = :done
       end
       @targets.each_key { |name| visit.call(name) }
