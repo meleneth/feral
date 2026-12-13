@@ -6,7 +6,7 @@ BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
 
 mkdir -p "$CODE_DIR" "$BIN_DIR"
 
-for repo in cast feral; do
+for repo in cast dast feral; do
     if [[ ! -d "$CODE_DIR/$repo/.git" ]]; then
         git clone "https://github.com/meleneth/$repo.git" \
             "$CODE_DIR/$repo"
@@ -16,9 +16,13 @@ done
 cd "$CODE_DIR/cast"
 bundle install
 
+cd "$CODE_DIR/dast"
+bundle install
+
 cd "$CODE_DIR/feral"
 
 bundle config set --local local.cmake-ast "$CODE_DIR/cast"
+bundle config set --local local.dast "$CODE_DIR/dast"
 bundle config set --local disable_local_branch_check true
 bundle config set --local disable_local_revision_check true
 

@@ -44,4 +44,31 @@ RSpec.describe "Engineering policies" do
     expect(File.read(File.join(@root, "Dockerfile"))).to include("debian:trixie")
     expect(File.exist?(File.join(@root, ".github"))).to be false
   end
+
+  it "exposes Dockerfile stages through DAST and preserves authored bytes" do
+    @editor.docker
+    path = File.join(@root, "Dockerfile")
+    source = "# custom\r\n  fRoM debian:12 AS build  \r\nUSER root\r\n"
+    File.binwrite(path, source)
+    Feral::GitRepository.new(@root).commit("Customize Dockerfile", paths: ["Dockerfile"])
+    @editor.docker
+    expect(File.binread(path)).to eq(source.b)
+    expect(@editor.docker_document.stages.map(&:name)).to eq(["build"])
+    @editor.docker_base_image("build", "debian:trixie")
+    @editor.docker_user("build", "1000:1000")
+    expected = source.b.sub("debian:12", "debian:trixie").sub("root", "1000:1000")
+    expect(File.binread(path)).to eq(expected)
+    @editor.docker_user("build", "1000:1000")
+    expect(File.binread(path)).to eq(expected)
+  end
+
+  it "refuses ambiguous Dockerfile mutations without changing source" do
+    @editor.docker
+    path = File.join(@root, "Dockerfile")
+    source = "FROM scratch\nUSER root\nUSER nobody\n"
+    File.binwrite(path, source)
+    Feral::GitRepository.new(@root).commit("Customize Dockerfile", paths: ["Dockerfile"])
+    expect { @editor.docker_user(0, "1000") }.to raise_error(DAST::CardinalityError)
+    expect(File.binread(path)).to eq(source.b)
+  end
 end

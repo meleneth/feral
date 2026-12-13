@@ -20,10 +20,38 @@ module Feral
       end
     end
 
+    def docker_document
+      path = File.join(@project.root, "Dockerfile")
+      raise Error, "not a regular Dockerfile" unless File.file?(path) && !File.symlink?(path)
+      DAST.parse_file(path)
+    end
+
     def docker
       edit("docker", "Add Debian build container", "Build and test in Docker with `docker build -t project .`.") do |_document|
-        scaffold("Dockerfile", docker_source)
+        path = File.join(@project.root, "Dockerfile")
+        if File.exist?(path) || File.symlink?(path)
+          docker_document
+        else
+          document = DAST.parse(docker_source)
+          scaffold("Dockerfile", document.to_source)
+        end
         scaffold(".dockerignore", ".git\nbuild\n.feral\n")
+      end
+    end
+
+    def docker_base_image(stage, image)
+      edit("docker-base:#{stage}", "Change Docker base image", "Docker build stage `#{stage}` uses `#{image}`.") do |_document|
+        original = docker_document
+        updated = original.with_base_image(stage, image)
+        atomic_write(File.join(@project.root, "Dockerfile"), updated.to_source) unless original.to_source == updated.to_source
+      end
+    end
+
+    def docker_user(stage, identity)
+      edit("docker-user:#{stage}", "Change Docker build user", "Docker build stage `#{stage}` uses explicit USER `#{identity}`.") do |_document|
+        original = docker_document
+        updated = original.with_user(stage, identity)
+        atomic_write(File.join(@project.root, "Dockerfile"), updated.to_source) unless original.to_source == updated.to_source
       end
     end
 

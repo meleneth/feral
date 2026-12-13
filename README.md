@@ -372,3 +372,7 @@ bundle exec rake
 The development Gemfile pins Cast to a specific revision. RSpec and SimpleCov are included. A Debian-based Dockerfile and GitLab CI configuration are provided; GitHub Actions are not used.
 
 The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser packaging/run support, Android NDK/Gradle/APK lifecycle, graphical scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
+
+### Dockerfile source tooling
+
+Feral uses the pinned [DAST](https://github.com/meleneth/dast) Ruby gem for Dockerfile source access. Existing authored Dockerfiles are preserved by `feral docker`. Ruby callers can use `ProjectEditor#docker_document` to inspect iterable DAST stages and instructions, and `docker_base_image(stage, image)` or `docker_user(stage, identity)` for transactional surgical edits. Stage selectors are names or zero-based integer indexes. USER edits require exactly one explicit editable USER in the selected stage; missing or ambiguous matches raise. These editing methods are Ruby APIs, not new CLI commands. Development installation configures a local DAST checkout alongside Cast.
