@@ -120,11 +120,11 @@ module Feral
     def build_docker_document
       DAST.build do
         from "debian:trixie" do
-          append_run "apt-get update && apt-get install -y --no-install-recommends " \
-            "ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config " \
-            "libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev " \
-            "libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev " \
-            "&& rm -rf /var/lib/apt/lists/*"
+          apt_install %w[
+            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev
+            libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+          ]
           workdir "/workspace"
           append_copy ".", "."
           append_run "cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug " \

@@ -78,7 +78,11 @@ RSpec.describe "Engineering policies" do
     stage = document.stage(0)
     expect(stage.from.image.source).to eq("debian:trixie")
     expect(stage.instructions.map(&:keyword)).to eq(%w[RUN WORKDIR COPY RUN CMD])
-    expect(stage.instructions_of(DAST::Run).map(&:to_source).join).to include("apt-get install", "libasound2-dev", "cmake --build build/container", "ctest --test-dir build/container")
+    runs = stage.instructions_of(DAST::Run)
+    expect(runs.size).to eq(2)
+    expect(runs.fetch(0).to_source).to start_with("RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ")
+    expect(runs.fetch(0).to_source).to include("libasound2-dev && apt-get clean && rm -rf /var/lib/apt/lists/*")
+    expect(runs.fetch(1).to_source).to include("cmake --build build/container", "ctest --test-dir build/container")
     expect(JSON.parse(stage.instructions.last.to_source.sub(/\ACMD /, ""))).to eq(%w[ctest --test-dir build/container --output-on-failure --no-tests=error])
     source = document.to_source
     @editor.docker
