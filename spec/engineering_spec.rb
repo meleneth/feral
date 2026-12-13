@@ -71,4 +71,17 @@ RSpec.describe "Engineering policies" do
     expect { @editor.docker_user(0, "1000") }.to raise_error(DAST::CardinalityError)
     expect(File.binread(path)).to eq(source.b)
   end
+
+  it "constructs the Debian container through the DAST vocabulary" do
+    @editor.docker
+    document = @editor.docker_document
+    stage = document.stage(0)
+    expect(stage.from.image.source).to eq("debian:trixie")
+    expect(stage.instructions.map(&:keyword)).to eq(%w[RUN WORKDIR COPY RUN CMD])
+    expect(stage.instructions_of(DAST::Run).map(&:to_source).join).to include("apt-get install", "libasound2-dev", "cmake --build build/container", "ctest --test-dir build/container")
+    expect(JSON.parse(stage.instructions.last.to_source.sub(/\ACMD /, ""))).to eq(%w[ctest --test-dir build/container --output-on-failure --no-tests=error])
+    source = document.to_source
+    @editor.docker
+    expect(@editor.docker_document.to_source).to eq(source)
+  end
 end

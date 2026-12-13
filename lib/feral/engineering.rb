@@ -32,25 +32,26 @@ module Feral
         if File.exist?(path) || File.symlink?(path)
           docker_document
         else
-          document = DAST.parse(docker_source)
+          document = build_docker_document
           scaffold("Dockerfile", document.to_source)
         end
         scaffold(".dockerignore", ".git\nbuild\n.feral\n")
       end
     end
 
-    def docker_base_image(stage, image)
-      edit("docker-base:#{stage}", "Change Docker base image", "Docker build stage `#{stage}` uses `#{image}`.") do |_document|
+    def docker_base_image(selector, image)
+      edit("docker-base:#{selector}", "Change Docker base image", "Docker build stage `#{selector}` uses `#{image}`.") do |_document|
         original = docker_document
-        updated = original.with_base_image(stage, image)
+        updated = original.edit { stage(selector).base_image(image) }
         atomic_write(File.join(@project.root, "Dockerfile"), updated.to_source) unless original.to_source == updated.to_source
       end
     end
 
-    def docker_user(stage, identity)
-      edit("docker-user:#{stage}", "Change Docker build user", "Docker build stage `#{stage}` uses explicit USER `#{identity}`.") do |_document|
+    def docker_user(selector, identity)
+      edit("docker-user:#{selector}", "Change Docker build user", "Docker build stage `#{selector}` uses explicit USER `#{identity}`.") do |_document|
         original = docker_document
-        updated = original.with_user(stage, identity)
+        original.stage(selector).user # preserve strict existing-instruction CLI contract
+        updated = original.edit { stage(selector).user(identity) }
         atomic_write(File.join(@project.root, "Dockerfile"), updated.to_source) unless original.to_source == updated.to_source
       end
     end
@@ -116,21 +117,22 @@ module Feral
       YAML
     end
 
-    def docker_source
-      <<~DOCKER
-        FROM debian:trixie
-        RUN apt-get update && apt-get install -y --no-install-recommends \\
-            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config \\
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \\
-            libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev \\
-            && rm -rf /var/lib/apt/lists/*
-        WORKDIR /workspace
-        COPY . .
-        RUN cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug \\
-            && cmake --build build/container \\
-            && ctest --test-dir build/container --output-on-failure --no-tests=error
-        CMD ["ctest", "--test-dir", "build/container", "--output-on-failure", "--no-tests=error"]
-      DOCKER
+    def build_docker_document
+      DAST.build do
+        from "debian:trixie" do
+          append_run "apt-get update && apt-get install -y --no-install-recommends " \
+            "ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config " \
+            "libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev " \
+            "libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev " \
+            "&& rm -rf /var/lib/apt/lists/*"
+          workdir "/workspace"
+          append_copy ".", "."
+          append_run "cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug " \
+            "&& cmake --build build/container " \
+            "&& ctest --test-dir build/container --output-on-failure --no-tests=error"
+          cmd %w[ctest --test-dir build/container --output-on-failure --no-tests=error]
+        end
+      end
     end
 
     def gitlab_source
