@@ -76,7 +76,7 @@ RSpec.describe "Engineering policies" do
     @editor.docker
     document = @editor.docker_document
     stage = document.stage(0)
-    expect(stage.from.image.source).to eq("debian:trixie")
+    expect(stage.from.image.source).to eq("ruby:4.0.10-trixie")
     expect(stage.instructions.map(&:keyword)).to eq(%w[RUN WORKDIR COPY RUN CMD])
     runs = stage.instructions_of(DAST::Run)
     expect(runs.size).to eq(2)

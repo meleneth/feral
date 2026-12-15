@@ -71,7 +71,7 @@ module Feral
     }) do |name|
       {
         "Gemfile" => "source 'https://rubygems.org'\ngem 'rspec', '~> 3.13'\ngem 'simplecov', '~> 0.22'\ngem 'rubocop', '~> 1.70'\n",
-        ".rubocop.yml" => "AllCops:\n  NewCops: enable\n  TargetRubyVersion: 3.2\n  Exclude:\n    - 'coverage/**/*'\n    - 'vendor/**/*'\nStyle/Documentation:\n  Enabled: false\n",
+        ".rubocop.yml" => "AllCops:\n  NewCops: enable\n  TargetRubyVersion: 4.0\n  Exclude:\n    - 'coverage/**/*'\n    - 'vendor/**/*'\nStyle/Documentation:\n  Enabled: false\n",
         "lib/application.rb" => "# frozen_string_literal: true\n\nmodule Application\n  def self.message\n    'Hello from #{name}!'\n  end\nend\n",
         "app.rb" => "# frozen_string_literal: true\n\nrequire_relative 'lib/application'\nputs Application.message\n",
         "spec/spec_helper.rb" => "# frozen_string_literal: true\n\nrequire 'simplecov'\nSimpleCov.start do\n  add_filter '/spec/'\n  track_files 'lib/**/*.rb'\n  enable_coverage :branch\nend\nrequire_relative '../lib/application'\n",
