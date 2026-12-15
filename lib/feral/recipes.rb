@@ -1,13 +1,17 @@
+require_relative "dependency"
+
 module Feral
   module Recipes
     class Recipe
       attr_reader :name, :target, :requires, :repo, :revision
 
-      def initialize(name, repo, revision, target, header_dir: nil, options: {}, requires: [], submodules: nil, after: [], find_package_args: nil)
+      def initialize(name, repo, revision, target, package: nil, minimum: nil, installed_target: nil, header_dir: nil, options: {}, requires: [], submodules: nil, after: [], find_package_args: nil)
         @name, @repo, @revision, @target = name, repo, revision, target
         @header_dir, @options = header_dir, options
         @requires, @submodules, @after = requires.dup.freeze, submodules, after
         @find_package_args = find_package_args
+        @provider = Dependency.new(package: package, minimum: minimum, target: target, repo: repo,
+                                   pin: revision, installed_target: installed_target) if package
         freeze
       end
 
@@ -36,6 +40,16 @@ module Feral
         end
 
         statements.concat(@after)
+
+        if @provider
+          fallback = statements.drop(declaration_index + 1)
+          statements = statements.take(declaration_index + 1)
+          statements << 'set(FERAL_DEPENDENCIES AUTO CACHE STRING "Dependency acquisition")'
+          statements << 'if(NOT FERAL_DEPENDENCIES MATCHES "^(AUTO|SYSTEM|SOURCE)$")
+  message(FATAL_ERROR "Expected AUTO, SYSTEM or SOURCE")
+endif()'
+          statements.concat(@provider.branches(fallback))
+        end
 
         # A recipe owns its exact declaration sequence. Never silently replace
         # a conflicting version or a partial prior installation.
@@ -87,11 +101,11 @@ module Feral
     end
 
     CATALOG = {
-      "entt" => Recipe.new("entt", "skypjack/entt", "v3.15.0", "EnTT::EnTT", header_dir: "src"),
-      "sml" => Recipe.new("sml", "boost-ext/sml", "v1.1.8", "Boost::sml", header_dir: "include"),
-      "eventpp" => Recipe.new("eventpp", "wqking/eventpp", "v0.1.3", "eventpp::eventpp", header_dir: "include"),
-      "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}),
-      "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"}),
+      "entt" => Recipe.new("entt", "skypjack/entt", "v3.15.0", "EnTT::EnTT", header_dir: "src", package: "EnTT", minimum: "3.15.0"),
+      "sml" => Recipe.new("sml", "boost-ext/sml", "v1.1.8", "Boost::sml", header_dir: "include", package: "sml", minimum: "1.1.8", installed_target: "sml::sml"),
+      "eventpp" => Recipe.new("eventpp", "wqking/eventpp", "v0.1.3", "eventpp::eventpp", header_dir: "include", package: "eventpp", minimum: "0.1.3"),
+      "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}, package: "nlohmann_json", minimum: "3.11.3"),
+      "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"}, package: "fmt", minimum: "12.1.0"),
       "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3",
         find_package_args: "3.2.6 CONFIG NAMES SDL3",
         options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
