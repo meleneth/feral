@@ -3,10 +3,11 @@ module Feral
     class Recipe
       attr_reader :name, :target, :requires, :repo, :revision
 
-      def initialize(name, repo, revision, target, header_dir: nil, options: {}, requires: [], submodules: nil, after: [])
+      def initialize(name, repo, revision, target, header_dir: nil, options: {}, requires: [], submodules: nil, after: [], find_package_args: nil)
         @name, @repo, @revision, @target = name, repo, revision, target
         @header_dir, @options = header_dir, options
         @requires, @submodules, @after = requires.dup.freeze, submodules, after
+        @find_package_args = find_package_args
         freeze
       end
 
@@ -22,6 +23,9 @@ module Feral
         declaration = "FetchContent_Declare(#{content} GIT_REPOSITORY #{arg.literal("https://github.com/#{@repo}.git").to_source} GIT_TAG #{arg.literal(@revision).to_source}"
         declaration += " SOURCE_SUBDIR feral_header_only_no_cmake" if @header_dir
         declaration += " GIT_SUBMODULES #{@submodules.join(' ')}" if @submodules
+        declaration_index = statements.length
+        fallback_only_declaration = declaration + ")"
+        declaration += " FIND_PACKAGE_ARGS #{@find_package_args}" if @find_package_args
         statements << declaration + ")"
         statements << "FetchContent_MakeAvailable(#{content})"
         if @header_dir
@@ -41,6 +45,11 @@ module Feral
         if existing.any?
           expected = statements.map { |source| CMake::AST.parse(source).nodes.first.to_source }
           actual = document.nodes.reject { |node| node.is_a?(CMake::AST::Token) && node.trivia? }.map(&:to_source)
+          if @find_package_args && existing.length == 1
+            legacy = expected.dup
+            legacy[declaration_index] = fallback_only_declaration
+            return if actual.each_cons(legacy.length).any? { |group| group == legacy }
+          end
           # Upgrade only the exact legacy SDL_ttf recipe, preserving authored policies.
           if name == "sdl_ttf" && existing.length == 1 &&
              !actual.each_cons(expected.length).any? { |group| group == expected }
@@ -83,7 +92,9 @@ module Feral
       "eventpp" => Recipe.new("eventpp", "wqking/eventpp", "v0.1.3", "eventpp::eventpp", header_dir: "include"),
       "json" => Recipe.new("json", "nlohmann/json", "v3.11.3", "nlohmann_json::nlohmann_json", options: {"JSON_BuildTests"=>"OFF"}),
       "fmt" => Recipe.new("fmt", "fmtlib/fmt", "12.1.0", "fmt::fmt", options: {"FMT_TEST"=>"OFF", "FMT_DOC"=>"OFF"}),
-      "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3", options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
+      "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3",
+        find_package_args: "3.2.6 CONFIG NAMES SDL3",
+        options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
       "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"BUILD_SHARED_LIBS"=>"OFF", "SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
       "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
       "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})

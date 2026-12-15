@@ -5,6 +5,25 @@ RSpec.describe "SDL linkage policy" do
     CMake::AST.parse("project(sample)\nadd_executable(sample main.cpp)\n")
   end
 
+  it "prefers installed SDL3 and preserves the pinned static fallback" do
+    doc = document
+    recipe = Feral::Recipes.fetch("sdl3")
+    recipe.apply(doc)
+    declaration = doc.commands(:FetchContent_Declare).fetch(0)
+    expect(declaration.arguments.map(&:raw).last(7)).to eq(
+      %w[GIT_TAG "release-3.4.0" FIND_PACKAGE_ARGS 3.2.6 CONFIG NAMES SDL3]
+    )
+    expect(doc.commands(:set).find { |command| command.arguments.first.raw == "SDL_STATIC" }.arguments[1].raw).to eq("ON")
+    before = doc.to_source
+    recipe.apply(doc)
+    expect(doc.to_source).to eq(before)
+
+    doc.replace(declaration, declaration.to_source.delete_suffix(" FIND_PACKAGE_ARGS 3.2.6 CONFIG NAMES SDL3)") + ")")
+    before = doc.to_source
+    recipe.apply(doc)
+    expect(doc.to_source).to eq(before)
+  end
+
   it "sets SDL_ttf static policy before population" do
     doc = document
     Feral::Recipes.fetch("sdl3").apply(doc)

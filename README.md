@@ -195,7 +195,7 @@ feral module doctor tracy --target simulation
 | sdl_ttf | SDL3_ttf::SDL3_ttf |
 | ozz | ozz_animation |
 
-Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed; the prerequisite gets its own commit. SDL uses a static desktop-oriented configuration with vendored FreeType for TTF. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
+Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed, and the prerequisite gets its own commit. New SDL3 recipe installations prefer an installed SDL3 CMake package (3.2.6 or newer) and fall back to a pinned static SDL build. SDL_ttf builds statically with vendored FreeType. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
 
 For dependencies without a recipe, use `feral dependency OWNER/REPO@REVISION` followed by `feral link TARGET DEPENDENCY`. Prefer immutable commit pins when reproducibility matters.
 
