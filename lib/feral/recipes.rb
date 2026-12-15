@@ -111,7 +111,7 @@ endif()'
         options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
       "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"BUILD_SHARED_LIBS"=>"OFF", "SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
       "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
-      "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
+      "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", package: "ozz", minimum: "0.16.0", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
     }.freeze
 
     def self.fetch(name)

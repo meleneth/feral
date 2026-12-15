@@ -49,6 +49,12 @@ module Feral
       key = name.to_s
       raise ArgumentError, "duplicate dependency: #{key}" if @dependencies.key?(key)
       @dependencies[key] = {
+        "tracy" => Dependency.new(package: "Tracy", minimum: "0.13.1", target: "Tracy::TracyClient",
+                                  repo: "wolfpld/tracy", pin: "v0.13.1", debian: "libtracy-dev",
+                                  options: {TRACY_ENABLE: "ON", TRACY_ON_DEMAND: "ON"}),
+        "ozz" => Dependency.new(package: "ozz", minimum: "0.16.0", target: "ozz_animation",
+                                repo: "guillaumeblanc/ozz-animation", pin: "0.16.0", debian: "libozz-animation-dev",
+                                options: %w[tools samples tests howtos fbx gltf data postfix].to_h { |opt| ["ozz_build_#{opt}", "OFF"] }),
         "sml" => Dependency.new(package: "sml", minimum: "1.1.11", target: "sml::sml",
                                 repo: "boost-ext/sml", pin: "v1.1.11", headers: "include", debian: "libboost-sml-dev"),
         "catch2" => Dependency.new(package: "Catch2", minimum: "3.7.1", target: "Catch2::Catch2WithMain",
