@@ -122,9 +122,9 @@ module Feral
 
     def build_docker_document
       DAST.build do
-        from "debian:trixie" do
+        from "ruby:4.0.10-trixie" do
           apt_install %w[
-            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config
+            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr python3 llvm pkg-config
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev
             libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
           ]
@@ -140,7 +140,7 @@ module Feral
 
     def gitlab_source
       <<~YAML
-        image: debian:trixie
+        image: ruby:4.0.10-trixie
         stages: [test]
         desktop:
           stage: test
@@ -157,7 +157,7 @@ module Feral
                 TIDY: ['ON']
           before_script:
             - apt-get update
-            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr ruby python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
           script:
             - cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DFERAL_SANITIZER="$SANITIZER" -DFERAL_CLANG_TIDY="$TIDY"
             - cmake --build build/ci

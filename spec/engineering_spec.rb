@@ -41,7 +41,7 @@ RSpec.describe "Engineering policies" do
     Feral::GitRepository.new(@root).commit("Customize CI", paths: [".gitlab-ci.yml"])
     @editor.ci
     expect(File.read(path)).to end_with("# custom\n")
-    expect(File.read(File.join(@root, "Dockerfile"))).to include("debian:trixie")
+    expect(File.read(File.join(@root, "Dockerfile"))).to include("ruby:4.0.10-trixie")
     expect(File.exist?(File.join(@root, ".github"))).to be false
   end
 

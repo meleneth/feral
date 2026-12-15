@@ -74,8 +74,9 @@ module Feral
 
     def dockerfile
       packages = @docker_packages.map { |key| @dependencies.fetch(key).debian }
+      base = @dependencies.key?("manyfold") ? "ruby:4.0.10-trixie" : "debian:trixie"
       DAST.build do
-        from "debian:trixie" do
+        from base do
           apt_install %w[ca-certificates git cmake ninja-build g++] + packages
           workdir "/workspace"
           append_copy ".", "."

@@ -5,7 +5,7 @@ Gem::Specification.new do |s|
   s.authors = ["Meleneth"]
   s.summary = "Convention-driven C++ project tooling"
   s.homepage = "https://github.com/meleneth/feral"
-  s.required_ruby_version = ">= 3.2"
+  s.required_ruby_version = "~> 4.0"
   s.files = Dir["lib/**/*.rb", "exe/*", "README.md"]
   s.bindir = "exe"
   s.executables = %w[feral feral_bare]

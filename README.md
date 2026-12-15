@@ -10,7 +10,7 @@ Generated projects do not need Feral or Cast to build. The native build files ar
 
 ## Getting started
 
-Feral requires Ruby 3.2+, Bundler and Git with a configured author identity. Install the native toolchain for the language you intend to use.
+Feral requires Ruby 4, Bundler and Git with a configured author identity. Install the native toolchain for the language you intend to use.
 
 Neither Feral nor its Cast dependency is assumed to be published. For now, use the source checkout:
 
@@ -73,7 +73,7 @@ Inside each project, run `feral configure` to resolve dependencies and record it
 
 | Capability | C++ | Ruby | Python | Vue |
 |---|---|---|---|---|
-| Native tooling | CMake 3.24+, C++20 | Ruby 3.2+, Bundler | Python 3.11+, uv | Node.js, pnpm, Vite |
+| Native tooling | CMake 3.24+, C++20 | Ruby 4, Bundler | Python 3.11+, uv | Node.js, pnpm, Vite |
 | Build | CMake | Bundler dependency check | uv build | Vite + vue-tsc |
 | Test | CTest / optional Catch2 | RSpec | pytest | Vitest |
 | Coverage | Optional gcovr | SimpleCov | pytest-cov | V8 coverage |
