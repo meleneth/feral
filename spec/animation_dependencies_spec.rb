@@ -37,11 +37,11 @@ RSpec.describe "Animation and profiling dependency resolution" do
         log, status = Open3.capture2e("cmake", "-S", root, "-B", build, *args)
         if mode == "missing"
           expect(status).not_to be_success
-          expect(log).to include("localhost-only")
+          expect(log.squeeze(" ")).to include("localhost-only")
           next
         end
         expect(status).to be_success, log
-        expect(log).to include("TracyLocal #{mode == 'SYSTEM' ? 'SYSTEM' : 'SOURCE'}", "ozz #{mode == 'SOURCE' ? 'SOURCE' : 'SYSTEM'}")
+        expect(log.squeeze(" ")).to include("TracyLocal #{mode == 'SYSTEM' ? 'SYSTEM' : 'SOURCE'}", "ozz #{mode == 'SOURCE' ? 'SOURCE' : 'SYSTEM'}")
         expect(system("cmake", "--build", build)).to be(true)
       end
     end
