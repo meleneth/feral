@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "cmake/ast"
+require "dast"
+require_relative "dependency"
 
 module Feral
   # Pure source generation. Consumers own filesystem and Git transactions.
@@ -47,10 +49,29 @@ module Feral
       key = name.to_s
       raise ArgumentError, "duplicate dependency: #{key}" if @dependencies.key?(key)
       @dependencies[key] = {
-        "sml" => ["https://github.com/boost-ext/sml.git", "v1.1.11", "sml::sml"],
-        "catch2" => ["https://github.com/catchorg/Catch2.git", "v3.8.1", "Catch2::Catch2WithMain"]
+        "sml" => Dependency.new(package: "sml", minimum: "1.1.11", target: "sml::sml",
+                                repo: "boost-ext/sml", pin: "v1.1.11", headers: "include", debian: "libboost-sml-dev"),
+        "catch2" => Dependency.new(package: "Catch2", minimum: "3.7.1", target: "Catch2::Catch2WithMain",
+                                   repo: "catchorg/Catch2", pin: "v3.8.1", options: {CATCH_BUILD_TESTING: "OFF"},
+                                   debian: "libcatch2-dev")
       }.fetch(key) { raise ArgumentError, "unknown dependency: #{key}" }
       self
+    end
+
+    def docker(install: [])
+      @docker_packages = install.map(&:to_s)
+    end
+
+    def dockerfile
+      packages = @docker_packages.map { |key| @dependencies.fetch(key).debian }
+      DAST.build do
+        from "debian:trixie" do
+          apt_install %w[ca-certificates git cmake ninja-build g++] + packages
+          workdir "/workspace"
+          append_copy ".", "."
+          append_run "cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure"
+        end
+      end.to_source
     end
 
     def files
@@ -64,10 +85,13 @@ module Feral
       doc.append_command(:set, "CMAKE_EXPORT_COMPILE_COMMANDS", "ON")
       unless @dependencies.empty?
         doc.append_command(:include, "FetchContent")
-        @dependencies.each do |name, (url, version, _target)|
-          doc.append_command(:FetchContent_Declare, name, "GIT_REPOSITORY", url, "GIT_TAG", version)
-        end
-        doc.append_command(:FetchContent_MakeAvailable, *@dependencies.keys)
+        doc.append_command(:set, "FERAL_DEPENDENCIES", "AUTO", "CACHE", "STRING", "Acquisition")
+        doc.append_block(<<~CMAKE)
+          if(NOT FERAL_DEPENDENCIES MATCHES "^(AUTO|SYSTEM|SOURCE)$")
+            message(FATAL_ERROR "Expected AUTO, SYSTEM or SOURCE")
+          endif()
+        CMAKE
+        @dependencies.each { |name, recipe| recipe.emit(doc, name) }
       end
       @targets.each do |name, target|
         if target[:kind] == :library
@@ -88,7 +112,9 @@ module Feral
         doc.append_command(:enable_testing)
         @tests.each { |name, target| doc.append_command(:add_test, "NAME", name, "COMMAND", target) }
       end
-      @sources.merge("CMakeLists.txt" => doc.to_source.freeze).freeze
+      files = @sources.merge("CMakeLists.txt" => doc.to_source.freeze)
+      files["Dockerfile"] = dockerfile if @docker_packages
+      files.freeze
     end
 
     private
@@ -115,7 +141,7 @@ module Feral
     end
 
     def validate!
-      external = @dependencies.values.map(&:last)
+      external = @dependencies.values.map(&:target)
       raise ArgumentError, "no targets declared" if @targets.empty?
       @targets.each do |name, target|
         target[:sources].each { |path| raise ArgumentError, "#{name}: missing source #{path}" unless @sources.key?(path) }
