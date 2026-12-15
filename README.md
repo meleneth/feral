@@ -378,3 +378,34 @@ The repository contains regression and acceptance tests, but the current full su
 Feral uses the pinned [DAST](https://github.com/meleneth/dast) Ruby gem for Dockerfile source access. Existing authored Dockerfiles are preserved by `feral docker`. Ruby callers can use `ProjectEditor#docker_document` to inspect iterable DAST stages and instructions, and `docker_base_image(stage, image)` or `docker_user(stage, identity)` for transactional surgical edits. Stage selectors are names or zero-based integer indexes. USER edits require exactly one explicit editable USER in the selected stage; missing or ambiguous matches raise. The same operations are available through `feral docker stages` (JSON Lines, one record per stage), `feral docker base-image STAGE IMAGE`, and `feral docker user STAGE IDENTITY`. Numeric CLI selectors are zero-based indexes; other selectors are stage names. Inspection permits dirty worktrees; mutations require a clean worktree and currently support C++ projects. Unsupported token syntax is reported as null in inspection and rejected by mutations. Bare mode uses the existing explicit project/configuration options. Development installation configures a local DAST checkout alongside Cast.
 
 Docker scaffolding uses `DAST.build` and existing-token mutations use `Document#edit`, sharing the same stage DSL. Generated RUN commands use single physical lines and CMD uses JSON exec form. Existing authored Dockerfiles are not reformatted. The CLI USER edit retains its strict existing-instruction requirement.
+
+### Portable C++ dependencies
+
+`Feral::CppProject` emits a Cast CMake document. Set
+`-DFERAL_DEPENDENCIES=AUTO` (the default), `SYSTEM` or `SOURCE` in a
+fresh build directory. SYSTEM fails if the compatible config or expected
+target is missing. AUTO falls back to pinned FetchContent declarations.
+SOURCE skips installed package discovery. The editor's EnTT, SML, eventpp,
+JSON and fmt recipes also use this switch. Other editor recipes retain
+their existing policies.
+
+```ruby
+files = Feral::CppProject.build("example") do
+  dependency :sml
+  dependency :catch2
+  docker install: [:catch2]
+  source "test.cpp", <<~CPP
+    #include <boost/sml.hpp>
+    #include <catch2/catch_test_macros.hpp>
+    TEST_CASE("sample") { REQUIRE(true); }
+  CPP
+  executable :tests, sources: ["test.cpp"], links: ["sml::sml", "Catch2::Catch2WithMain"]
+  test :sample, target: :tests
+end
+```
+
+The optional DAST Dockerfile installs the selected Debian packages before
+COPY. Only request packages available in the chosen build environment.
+The dependency catalog carries discovery, source and Debian names separately.
+Headers use a SYSTEM include via an imported interface target. The catalog's
+installed_target maps alternate config exports to the target used by consumers.
