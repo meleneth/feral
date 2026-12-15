@@ -49,6 +49,10 @@ module Feral
       key = name.to_s
       raise ArgumentError, "duplicate dependency: #{key}" if @dependencies.key?(key)
       @dependencies[key] = {
+        "manyfold" => Dependency.new(package: "Manyfold", minimum: "0.1.0",
+                                     commands: %w[manyfold_add_library manyfold_embed manyfold_require_ozz],
+                                     repo: "meleneth/manyfold", pin: "c1ead808f74c7180ff69e959b85bfe284a98d231",
+                                     options: {MANYFOLD_BUILD_TESTS: "OFF"}, debian: "manyfold-dev"),
         "tracy" => Dependency.new(package: "Tracy", minimum: "0.13.1", target: "Tracy::TracyClient",
                                   repo: "wolfpld/tracy", pin: "v0.13.1", debian: "libtracy-dev",
                                   options: {TRACY_ENABLE: "ON", TRACY_ON_DEMAND: "ON"}),
@@ -97,6 +101,7 @@ module Feral
             message(FATAL_ERROR "Expected AUTO, SYSTEM or SOURCE")
           endif()
         CMAKE
+        doc.append_command(:set, "MANYFOLD_DEPENDENCIES", '"${FERAL_DEPENDENCIES}"') if @dependencies.key?("manyfold")
         @dependencies.each { |name, recipe| recipe.emit(doc, name) }
       end
       @targets.each do |name, target|

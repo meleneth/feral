@@ -5,13 +5,13 @@ module Feral
     class Recipe
       attr_reader :name, :target, :requires, :repo, :revision
 
-      def initialize(name, repo, revision, target, package: nil, minimum: nil, installed_target: nil, header_dir: nil, options: {}, requires: [], submodules: nil, after: [], find_package_args: nil)
+      def initialize(name, repo, revision, target, package: nil, minimum: nil, installed_target: nil, commands: nil, header_dir: nil, options: {}, requires: [], submodules: nil, after: [], find_package_args: nil)
         @name, @repo, @revision, @target = name, repo, revision, target
         @header_dir, @options = header_dir, options
         @requires, @submodules, @after = requires.dup.freeze, submodules, after
         @find_package_args = find_package_args
         @provider = Dependency.new(package: package, minimum: minimum, target: target, repo: repo,
-                                   pin: revision, installed_target: installed_target) if package
+                                   pin: revision, installed_target: installed_target, commands: commands) if package
         freeze
       end
 
@@ -48,6 +48,7 @@ module Feral
           statements << 'if(NOT FERAL_DEPENDENCIES MATCHES "^(AUTO|SYSTEM|SOURCE)$")
   message(FATAL_ERROR "Expected AUTO, SYSTEM or SOURCE")
 endif()'
+          statements << 'set(MANYFOLD_DEPENDENCIES "${FERAL_DEPENDENCIES}")' if name == "manyfold"
           statements.concat(@provider.branches(fallback))
         end
 
@@ -110,7 +111,7 @@ endif()'
         find_package_args: "3.2.6 CONFIG NAMES SDL3",
         options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
       "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"BUILD_SHARED_LIBS"=>"OFF", "SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
-      "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
+      "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, package: "Manyfold", minimum: "0.1.0", commands: %w[manyfold_add_library manyfold_embed manyfold_require_ozz], options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
       "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", package: "ozz", minimum: "0.16.0", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
     }.freeze
 

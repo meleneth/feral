@@ -409,3 +409,12 @@ COPY. Only request packages available in the chosen build environment.
 The dependency catalog carries discovery, source and Debian names separately.
 Headers use a SYSTEM include via an imported interface target. The catalog's
 installed_target maps alternate config exports to the target used by consumers.
+
+The `ozz`, `tracy` and `manyfold` dependencies are also available through
+CppProject. Link `ozz_animation` and `Tracy::TracyClient` as needed.
+Manyfold supplies CMake commands without a link target. The editor's
+`feral use tracy` module remains opt-in and requires a separate
+`TracyLocal::Client` with localhost-only, no-broadcast and no-system-tracing
+options. In AUTO it builds that variant from the pin if unavailable.
+The Debian package names are `libozz-animation-dev`, `libtracy-dev` and
+`manyfold-dev`. Only select these for Docker installation where supplied.
