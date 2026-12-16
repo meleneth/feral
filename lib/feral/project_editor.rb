@@ -162,10 +162,10 @@ module Feral
       @changes = {}
       @replaced = {}
       repository.transaction(message, changes: @changes) do
-        document = CMake::AST.parse_file(@path)
-        before = document.to_source
+        document = CMake::AST.parse_file(@path) if @project.language == "cpp"
+        before = document&.to_source
         yield document
-        atomic_write(@path, document.to_source) unless before == document.to_source
+        atomic_write(@path, document.to_source) if document && before != document.to_source
         path = File.join(@project.root, "README.md")
         original = File.file?(path) ? File.binread(path) : Documentation.bootstrap(@project.name, @project.language)
         updated = Documentation.add(original, key, description)
