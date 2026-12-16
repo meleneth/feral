@@ -30,12 +30,15 @@ module Feral
       edit("docker", "Add Debian build container", "Build and test in Docker with `docker build -t project .`.") do |_document|
         path = File.join(@project.root, "Dockerfile")
         if File.exist?(path) || File.symlink?(path)
-          docker_document
+          document = docker_document
+          errors = DockerPolicy.audit(document, language: @project.language, root: @project.root)
+          raise Error, errors.join("; ") unless errors.empty?
         else
-          document = build_docker_document
+          document = @project.language == "cpp" ? build_docker_document : DockerPolicy.generate(@project)
           scaffold("Dockerfile", document.to_source)
         end
-        scaffold(".dockerignore", ".git\nbuild\n.feral\n")
+        ignore = @project.language == "cpp" ? ".git\nbuild\n.feral\n" : DockerPolicy.ignore(@project.language)
+        scaffold(".dockerignore", ignore)
       end
     end
 
