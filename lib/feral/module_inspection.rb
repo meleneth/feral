@@ -19,6 +19,7 @@ module Feral
     def inspect(entry, target: nil)
       return result(entry, "unsupported", "language #{@project.language}") unless entry.languages.include?(@project.language)
       raise Error, "#{entry.name} does not accept --target" if target && entry.scope != "target"
+      return inspect_docker(entry) if entry.name == "docker"
       @document ||= CMake::AST.parse_file(File.join(@project.root, "CMakeLists.txt"))
       target ||= @project.primary_target
       if Recipes::CATALOG.key?(entry.name)
@@ -58,6 +59,20 @@ module Feral
       commands(:target_link_libraries, target).any? do |command|
         @document.nodes.include?(command) && command.arguments.drop(1).any? { |arg| arg.raw == dependency }
       end
+    end
+
+    def inspect_docker(entry)
+      present = FILES.fetch("docker").select { |path| file?(path) }
+      return result(entry, "available", "not installed") if present.empty? && !recorded?("docker")
+      missing = FILES.fetch("docker") - present
+      return result(entry, "incomplete", "missing #{missing.join(', ')}") unless missing.empty?
+      document = DAST.parse_file(File.join(@project.root, "Dockerfile"))
+      errors = DockerPolicy.audit(document, language: @project.language, root: @project.root)
+      return result(entry, "conflicting", *errors) unless errors.empty?
+      return result(entry, "incomplete", "missing README entry") unless recorded?("docker")
+      result(entry, "installed", "dependency cache ordering checked")
+    rescue ArgumentError => error
+      result(entry, "conflicting", error.message)
     end
 
     def inspect_recipe(entry, target)
