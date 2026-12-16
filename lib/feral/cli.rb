@@ -86,9 +86,9 @@ module Feral
       end
       if command == "docker" && !args.empty?
         operation = args.shift
-        usage = "usage: docker stages | docker base-image STAGE IMAGE | docker user STAGE IDENTITY"
+        usage = "usage: docker stages | docker audit | docker base-image STAGE IMAGE | docker user STAGE IDENTITY"
         raise Error, usage unless (options.keys - [:project, :configuration]).empty?
-        raise Error, usage unless (operation == "stages" && args.empty?) ||
+        raise Error, usage unless (%w[stages audit].include?(operation) && args.empty?) ||
           (%w[base-image user].include?(operation) && args.length == 2)
         context = resolver.resolve(command, options)
         editor = ProjectEditor.new(context.project)
@@ -98,9 +98,13 @@ module Feral
               image: stage.from.image&.source,
               users: stage.users.map { |user| user.identity&.source })
           end
+        elsif operation == "audit"
+          errors = DockerPolicy.audit(editor.docker_document, language: context.project.language, root: context.project.root)
+          errors.each { |error| out.puts error }
+          out.puts "Dependency cache ordering: OK" if errors.empty?
+          return errors.empty? ? 0 : 1
         else
           GitRepository.new(context.project.root).assert_clean!
-          raise Error, "docker editing is currently supported for C++ projects" unless context.project.language == "cpp"
           selector = args.first.match?(/\A[0-9]+\z/) ? Integer(args.first, 10) : args.first
           begin
             if operation == "base-image"
@@ -119,7 +123,9 @@ module Feral
         raise Error, "unexpected options" unless (options.keys - allowed).empty?
         context = resolver.resolve(command, options)
         GitRepository.new(context.project.root).assert_clean!
-        raise Error, "#{command} is currently a C++ project generator" unless context.project.language == "cpp"
+        unless context.project.language == "cpp" || command == "docker" || (command == "use" && args == ["docker"])
+          raise Error, "#{command} is currently a C++ project generator"
+        end
         editor = ProjectEditor.new(context.project)
         case command
         when "quality"
