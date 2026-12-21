@@ -19,6 +19,9 @@ module Feral
         arg = CMake::AST::Argument
         content = "feral_#{name}"
         statements = []
+        # An older SDL_ttf configure may have cached BUILD_SHARED_LIBS=ON.
+        # A normal variable takes precedence over that stale cache entry.
+        statements << "set(BUILD_SHARED_LIBS OFF)" if name == "sdl_ttf"
         @options.each do |key, value|
           statements << "set(#{key} #{value} CACHE BOOL \"Feral dependency policy\")"
         end
@@ -76,6 +79,11 @@ endif()'
               document.insert_before(nodes.fetch(index), statements.first)
               return
             end
+            cached = 'set(BUILD_SHARED_LIBS OFF CACHE BOOL "Feral dependency policy")'
+            if index && index.positive? && actual[index - 1] == cached && policies.one?
+              document.replace(nodes.fetch(index - 1), statements.first)
+              return
+            end
           end
           unless existing.length == 1 && actual.each_cons(expected.length).any? { |group| group == expected }
             raise Error, "conflicting or incomplete recipe #{name}"
@@ -110,7 +118,7 @@ endif()'
       "sdl3" => Recipe.new("sdl3", "libsdl-org/SDL", "release-3.4.0", "SDL3::SDL3",
         find_package_args: "3.2.6 CONFIG NAMES SDL3",
         options: {"SDL_TEST_LIBRARY"=>"OFF", "SDL_TESTS"=>"OFF", "SDL_EXAMPLES"=>"OFF", "SDL_SHARED"=>"OFF", "SDL_STATIC"=>"ON"}),
-      "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"BUILD_SHARED_LIBS"=>"OFF", "SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
+      "sdl_ttf" => Recipe.new("sdl_ttf", "libsdl-org/SDL_ttf", "release-3.2.2", "SDL3_ttf::SDL3_ttf", requires: ["sdl3"], submodules: ["external/freetype"], options: {"SDLTTF_VENDORED"=>"ON", "SDLTTF_HARFBUZZ"=>"OFF", "SDLTTF_PLUTOSVG"=>"OFF", "SDLTTF_SAMPLES"=>"OFF"}),
       "manyfold" => Recipe.new("manyfold", "meleneth/manyfold", "c1ead808f74c7180ff69e959b85bfe284a98d231", nil, package: "Manyfold", minimum: "0.1.0", commands: %w[manyfold_add_library manyfold_embed manyfold_require_ozz], options: {"MANYFOLD_BUILD_TESTS"=>"OFF"}),
       "ozz" => Recipe.new("ozz", "guillaumeblanc/ozz-animation", "0.16.0", "ozz_animation", package: "ozz", minimum: "0.16.0", options: {"ozz_build_tools"=>"OFF", "ozz_build_samples"=>"OFF", "ozz_build_tests"=>"OFF", "ozz_build_howtos"=>"OFF", "ozz_build_fbx"=>"OFF", "ozz_build_gltf"=>"OFF"})
     }.freeze

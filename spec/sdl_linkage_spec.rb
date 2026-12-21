@@ -31,7 +31,7 @@ RSpec.describe "SDL linkage policy" do
     commands = doc.commands
     policy = commands.find { |c| c.name.casecmp?("set") && c.arguments.first.raw == "BUILD_SHARED_LIBS" }
     population = commands.find { |c| c.name.casecmp?("FetchContent_MakeAvailable") && c.arguments.first.raw == "feral_sdl_ttf" }
-    expect(policy.arguments[1].raw).to eq("OFF")
+    expect(policy.arguments.map(&:raw)).to eq(%w[BUILD_SHARED_LIBS OFF])
     expect(commands.index(policy)).to be < commands.index(population)
     before = doc.to_source
     Feral::Recipes.fetch("sdl_ttf").apply(doc)
@@ -49,5 +49,19 @@ RSpec.describe "SDL linkage policy" do
     before = doc.to_source
     recipe.apply(doc)
     expect(doc.to_source).to eq(before)
+  end
+
+  it "upgrades the cache default without changing authored policies" do
+    doc = document
+    recipe = Feral::Recipes.fetch("sdl_ttf")
+    recipe.apply(doc)
+    expected = doc.to_source
+    policy = doc.commands(:set).first
+    doc.replace(policy, 'set(BUILD_SHARED_LIBS OFF CACHE BOOL "Feral dependency policy")')
+    recipe.apply(doc)
+    expect(doc.to_source).to eq(expected)
+
+    doc.replace(doc.commands(:set).first, "set(BUILD_SHARED_LIBS ON)")
+    expect { recipe.apply(doc) }.to raise_error(Feral::Error, /conflicting/)
   end
 end
