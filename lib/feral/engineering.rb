@@ -1,5 +1,37 @@
 module Feral
   module Engineering
+    # Vulkan is a native SDK capability, not a FetchContent dependency.
+    # Keep the build manifest and generated Debian environments in lockstep.
+    VULKAN_PACKAGES = %w[libvulkan-dev glslang-tools mesa-vulkan-drivers].freeze
+    CPP_PACKAGES = %w[
+      ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr python3 llvm pkg-config
+      libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev
+      libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+    ].freeze
+
+    def vulkan(target: nil)
+      consumer = target || @project.primary_target
+      validate_name(consumer)
+      edit("vulkan:#{consumer}", "Install Vulkan SDK for #{consumer}",
+           "Vulkan 1.2 SDK and offline GLSL compilation for `#{consumer}`; Debian build policy includes the loader, shader compiler and software driver.") do |document|
+        document.target(consumer).declaration
+        scaffold("cmake/FeralVulkan.cmake", vulkan_module)
+        module_path = File.join(@project.root, "cmake/FeralVulkan.cmake")
+        raise Error, "conflicting Vulkan module" unless File.binread(module_path) == vulkan_module
+        project = document.nodes.grep(CMake::AST::Command).find { |node| node.name.casecmp?("project") }
+        raise Error, "missing top-level project" unless project
+        includes = document.commands(:include).select { |node| node.arguments.first&.raw == "cmake/FeralVulkan.cmake" }
+        if includes.empty?
+          document.insert_after(project, "include(cmake/FeralVulkan.cmake)")
+        elsif includes.length != 1 || !document.nodes.include?(includes.first) ||
+              includes.first.arguments.map(&:raw) != ["cmake/FeralVulkan.cmake"]
+          raise Error, "ambiguous Vulkan module include"
+        end
+        ensure_statement(document, "feral_vulkan(#{consumer})", key: ["feral_vulkan", consumer])
+        upgrade_vulkan_environment
+      end
+    end
+
     def quality
       edit("quality", "Install strict quality policy", "Strict compiler warnings, clang-tidy and isolated sanitizer profiles (`desktop-asan`, `desktop-ubsan`, `desktop-tsan`, `desktop-lint`).") do |document|
         scaffold("cmake/FeralQuality.cmake", quality_module)
@@ -120,14 +152,82 @@ module Feral
       YAML
     end
 
-    def build_docker_document
+    def vulkan_enabled?
+      CMake::AST.parse_file(@path).commands(:include).any? { |node| node.arguments.first&.raw == "cmake/FeralVulkan.cmake" }
+    end
+
+    def native_packages(vulkan)
+      CPP_PACKAGES + (vulkan ? VULKAN_PACKAGES : [])
+    end
+
+    def vulkan_module
+      <<~'CMAKE'
+        include_guard(GLOBAL)
+        find_package(Vulkan 1.2 REQUIRED COMPONENTS glslangValidator)
+
+        function(feral_vulkan target)
+          get_target_property(kind ${target} TYPE)
+          if(kind STREQUAL "STATIC_LIBRARY" OR kind STREQUAL "SHARED_LIBRARY")
+            target_link_libraries(${target} PUBLIC Vulkan::Vulkan)
+          else()
+            target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+          endif()
+        endfunction()
+
+        # Explicit input, output and include dependencies. No shader compiler
+        # is invoked at runtime. Relative outputs live in the build tree.
+        function(feral_compile_shader target source output)
+          get_filename_component(input "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+          get_filename_component(binary "${output}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+          get_filename_component(directory "${binary}" DIRECTORY)
+          add_custom_command(
+            OUTPUT "${binary}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
+            COMMAND Vulkan::glslangValidator -V --target-env vulkan1.2 -o "${binary}" "${input}"
+            DEPENDS "${input}" Vulkan::glslangValidator ${ARGN}
+            VERBATIM)
+          string(SHA256 shader_id "${binary}")
+          add_custom_target(feral_shader_${shader_id} DEPENDS "${binary}")
+          add_dependencies(${target} feral_shader_${shader_id})
+        endfunction()
+      CMAKE
+    end
+
+    def upgrade_vulkan_environment
+      path = File.join(@project.root, "Dockerfile")
+      if File.exist?(path) || File.symlink?(path)
+        document = docker_document
+        before = build_docker_document(vulkan: false).instructions_of(DAST::Run).first.to_source
+        after = build_docker_document(vulkan: true).instructions_of(DAST::Run).first.to_source
+        matches = document.instructions_of(DAST::Run).select { |node| [before, after].include?(node.to_source) }
+        raise Error, "cannot safely migrate customized Docker SDK package layer" unless matches.one?
+        node = matches.first
+        if node.to_source == before
+          updated = document.replace(node.byte_range, after)
+          atomic_write(path, updated.to_source)
+        end
+      end
+      path = File.join(@project.root, ".gitlab-ci.yml")
+      if File.exist?(path) || File.symlink?(path)
+        raise Error, "not a regular GitLab CI file" unless File.file?(path) && !File.symlink?(path)
+        before = gitlab_source(vulkan: false).lines.find { |line| line.include?("apt-get install") }
+        after = gitlab_source(vulkan: true).lines.find { |line| line.include?("apt-get install") }
+        lines = File.binread(path).lines
+        indexes = lines.each_index.select { |index| [before, after].include?(lines[index]) }
+        raise Error, "cannot safely migrate customized GitLab SDK package layer" unless indexes.one?
+        index = indexes.first
+        if lines[index] == before
+          lines[index] = after
+          atomic_write(path, lines.join)
+        end
+      end
+    end
+
+    def build_docker_document(vulkan: vulkan_enabled?)
+      packages = native_packages(vulkan)
       DAST.build do
         from "ruby:4.0.10-trixie" do
-          apt_install %w[
-            ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr python3 llvm pkg-config
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev
-            libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
-          ]
+          apt_install packages
           workdir "/workspace"
           append_copy ".", "."
           append_run "cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug " \
@@ -138,7 +238,7 @@ module Feral
       end
     end
 
-    def gitlab_source
+    def gitlab_source(vulkan: vulkan_enabled?)
       <<~YAML
         image: ruby:4.0.10-trixie
         stages: [test]
@@ -157,7 +257,7 @@ module Feral
                 TIDY: ['ON']
           before_script:
             - apt-get update
-            - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ clang-tidy clang-format gcovr python3 llvm pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev
+            - apt-get install -y --no-install-recommends #{native_packages(vulkan).join(" ")}
           script:
             - cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DFERAL_SANITIZER="$SANITIZER" -DFERAL_CLANG_TIDY="$TIDY"
             - cmake --build build/ci

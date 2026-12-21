@@ -88,4 +88,57 @@ RSpec.describe "Engineering policies" do
     @editor.docker
     expect(@editor.docker_document.to_source).to eq(source)
   end
+
+  it "installs Vulkan SDK and shaders before container generation" do
+    @editor.library("renderer")
+    @editor.use("vulkan", target: "renderer")
+    @editor.docker
+    @editor.ci
+    cmake = File.read(File.join(@root, "CMakeLists.txt"))
+    expect(cmake.scan("include(cmake/FeralVulkan.cmake)").length).to eq(1)
+    expect(cmake.scan("feral_vulkan(renderer)").length).to eq(1)
+    module_source = File.read(File.join(@root, "cmake/FeralVulkan.cmake"))
+    expect(module_source).to include("find_package(Vulkan 1.2 REQUIRED COMPONENTS glslangValidator)",
+      "target_link_libraries(${target} PUBLIC Vulkan::Vulkan)", "Vulkan::glslangValidator", "--target-env vulkan1.2")
+    %w[Dockerfile .gitlab-ci.yml].each do |path|
+      expect(File.read(File.join(@root, path))).to include("libvulkan-dev glslang-tools mesa-vulkan-drivers")
+    end
+    entry = Feral::Modules.fetch("vulkan")
+    expect(Feral::ModuleInspection.new(@project).inspect(entry, target: "renderer").state).to eq("installed")
+    expect(Feral::ModuleInspection.new(@project).inspect(entry, target: "demo").state).to eq("prerequisite")
+  end
+
+  it "migrates existing generated Vulkan build environments without overwriting authored content" do
+    @editor.library("renderer")
+    @editor.docker
+    @editor.ci
+    paths = %w[Dockerfile .gitlab-ci.yml]
+    paths.each { |path| File.open(File.join(@root, path), "a") { |file| file.puts "# authored comment" } }
+    Feral::GitRepository.new(@root).commit("Customize generated files", paths: paths)
+    @editor.use("vulkan", target: "renderer")
+    before = paths.map { |path| File.binread(File.join(@root, path)) }
+    before.each do |source|
+      expect(source).to include("libvulkan-dev glslang-tools mesa-vulkan-drivers")
+      expect(source).to end_with("# authored comment\n")
+    end
+    @editor.use("vulkan", target: "renderer")
+    @editor.use("vulkan", target: "demo")
+    expect(paths.map { |path| File.binread(File.join(@root, path)) }).to eq(before)
+    entry = Feral::Modules.fetch("vulkan")
+    expect(Feral::ModuleInspection.new(@project).inspect(entry, target: "demo").state).to eq("installed")
+  end
+
+  it "refuses an ambiguous package-layer migration transactionally" do
+    @editor.docker
+    path = File.join(@root, "Dockerfile")
+    custom = File.read(path).sub("libasound2-dev", "libasound2-dev curl")
+    File.write(path, custom)
+    Feral::GitRepository.new(@root).commit("Customize package layer", paths: ["Dockerfile"])
+    before = File.binread(File.join(@root, "CMakeLists.txt"))
+    expect { @editor.use("vulkan") }.to raise_error(Feral::Error, /customized Docker SDK/)
+    expect(File.binread(path)).to eq(custom)
+    expect(File.binread(File.join(@root, "CMakeLists.txt"))).to eq(before)
+    expect(File.exist?(File.join(@root, "cmake/FeralVulkan.cmake"))).to be false
+  end
+
 end

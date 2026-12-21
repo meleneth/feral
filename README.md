@@ -196,6 +196,7 @@ feral module doctor tracy --target simulation
 | clang-tidy | Project | Compilation-database-based linting |
 | catch2 | Project | Catch2 3.5.2 and CTest integration |
 | tracy | Target | Opt-in performance profiling |
+| vulkan | Target | Native Vulkan 1.2 SDK, offline shaders and Debian build dependencies |
 | manyfold | Project | Offline asset cooking and embedding |
 | docker | Project | Debian Trixie build environment |
 | gitlab | Project | Debug, release, sanitizer and lint CI matrix |
@@ -215,6 +216,29 @@ feral module doctor tracy --target simulation
 Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed, and the prerequisite gets its own commit. New SDL3 recipe installations prefer an installed SDL3 CMake package (3.2.6 or newer) and fall back to a pinned static SDL build. SDL_ttf builds statically with vendored FreeType. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
 
 For dependencies without a recipe, use `feral dependency OWNER/REPO@REVISION` followed by `feral link TARGET DEPENDENCY`. Prefer immutable commit pins when reproducibility matters.
+
+### Vulkan SDK and shader builds
+
+```sh
+feral use vulkan --target renderer
+```
+
+The target receives Vulkan 1.2 linkage and a CMake helper for offline shaders:
+
+```cmake
+feral_compile_shader(renderer shaders/mesh.vert shaders/mesh.vert.spv)
+feral_compile_shader(renderer shaders/mesh.frag shaders/mesh.frag.spv shaders/shared.glsl)
+```
+
+The final optional arguments are explicit shader include dependencies. Output
+paths are relative to the build directory; the host shader compiler is not a
+runtime dependency. The renderer may expose Vulkan types through its public
+library API. Debian build containers and GitLab CI acquire libvulkan-dev,
+glslang-tools and mesa-vulkan-drivers. On a native Debian workstation install
+those packages with the distro package manager. Existing exact generated package
+layers migrate in place; ambiguous customized package layers fail without
+overwriting authored content. Installation works before or after Docker and CI
+generation.
 
 ### Inspecting installations
 

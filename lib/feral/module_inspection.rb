@@ -2,6 +2,7 @@ module Feral
   class ModuleInspection
     Result = Struct.new(:name, :state, :details, keyword_init: true)
     FILES = {
+      "vulkan"=>%w[cmake/FeralVulkan.cmake],
       "deb"=>%w[cmake/FeralDeb.cmake packaging/debian/metadata.cmake packaging/debian/README.md packaging/debian/validate.cmake],
       "quality"=>%w[cmake/FeralQuality.cmake .clang-tidy],
       "coverage"=>%w[cmake/FeralCoverage.cmake tools/feral_coverage.rb],
@@ -116,6 +117,7 @@ module Feral
       required = FILES.fetch(entry.name)
       key = case entry.name
             when "tracy" then "tracy:#{target}"
+            when "vulkan" then "vulkan:#{target}"
             when "coverage", "clang-format", "clang-tidy" then "module:#{entry.name}"
             else entry.name
             end
@@ -131,6 +133,16 @@ module Feral
         return result(entry, "incomplete", "missing module include") if includes.empty?
         return result(entry, "conflicting", "ambiguous module include") unless includes.length == 1 && @document.nodes.include?(includes.first)
         CMake::AST.parse_file(File.join(@project.root, module_file))
+      end
+      if entry.name == "vulkan"
+        bindings = commands(:feral_vulkan, target)
+        return result(entry, recorded?(key) ? "incomplete" : "prerequisite", "missing Vulkan binding for #{target}") if bindings.empty?
+        return result(entry, "conflicting", "ambiguous Vulkan binding") unless bindings.one? && @document.nodes.include?(bindings.first) && bindings.first.arguments.map(&:raw) == [target]
+        ["Dockerfile", ".gitlab-ci.yml"].each do |path|
+          next unless file?(path)
+          source = File.binread(File.join(@project.root, path))
+          return result(entry, "incomplete", "missing Vulkan packages in #{path}") unless Engineering::VULKAN_PACKAGES.all? { |name| source.match?(/(?:^|\s)#{Regexp.escape(name)}(?:\s|$)/) }
+        end
       end
       if entry.name == "tracy"
         bindings = commands(:feral_tracy, target)
