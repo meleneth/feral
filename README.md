@@ -10,31 +10,48 @@ Generated projects do not need Feral or Cast to build. The native build files ar
 
 ## Getting started
 
-Feral requires Ruby 4, Bundler and Git with a configured author identity. Install the native toolchain for the language you intend to use.
+Feral requires Ruby 4 and Git with a configured author identity. Install the
+native toolchain for the language you intend to use. Bundler is required for
+developing Feral and for Ruby project operations that invoke Bundler, not for
+running the installed Feral command.
 
-Neither Feral nor its Cast dependency is assumed to be published. For now, use the source checkout:
+Install Feral as a normal user-local Ruby gem:
 
 ```sh
 git clone https://github.com/meleneth/feral.git
 cd feral
-bundle install
-export FERAL_HOME="$PWD"
+bash install.sh
+feral modules
 ```
 
-For project commands, the executable must retain the caller's working directory. A convenient source-checkout wrapper in bash or zsh is:
+The installer builds Cast (`cmake-ast`) and DAST from the immutable Git revisions
+in Feral's Gemfile, builds Feral from the checkout's committed HEAD, then installs
+all three packages through RubyGems. Published runtime dependencies are resolved
+by RubyGems. The resulting `feral` and `feral_bare` executables are normal RubyGems
+entry points in `~/.local/bin`. No shell functions, Bundler runtime or FERAL_HOME
+are needed. If this directory is not on your distribution's PATH, choose an
+existing user-writable PATH directory using `bash install.sh --bindir DIRECTORY`.
+
+To update or reinstall, including when the development version has not changed:
 
 ```sh
-feral() (
-  export BUNDLE_GEMFILE="$FERAL_HOME/Gemfile"
-  bundle exec ruby -I"$FERAL_HOME/lib" "$FERAL_HOME/exe/feral" "$@"
-)
-feral_bare() (
-  export BUNDLE_GEMFILE="$FERAL_HOME/Gemfile"
-  bundle exec ruby -I"$FERAL_HOME/lib" "$FERAL_HOME/exe/feral_bare" "$@"
-)
+git pull --ff-only
+bash install.sh
 ```
 
-The wrappers above expose the source checkout for development. For Ruby projects in particular, invoking their own Bundler toolchain from a Feral Bundler environment may require environment isolation; that integration is not yet verified.
+To uninstall Feral's user-installed versions and their executable stubs:
+
+```sh
+gem uninstall feral --all --executables --install-dir "$(ruby -e 'puts Gem.user_dir')" --bindir "$HOME/.local/bin"
+```
+
+Use the same bin directory supplied during installation. Cast and DAST are
+independent gems and are intentionally left installed; remove them separately
+only if no other projects depend on them. No gem is published by the installer.
+There is no automatic push or system-wide installation.
+
+For development of Feral itself, continue to use `bundle install` and
+`bundle exec rspec` in its checkout.
 
 ### First C++ project
 
