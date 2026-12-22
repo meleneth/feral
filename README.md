@@ -116,13 +116,14 @@ Status describes implementation, not end-to-end verification. Partial means only
 | Structural generators | Static libraries, links, recipes, generated content | Planned | Planned | Planned |
 | Framework-specific extensions | Planned | Rails planned | FastAPI planned | Planned |
 | Docker / GitLab generation | C++ modules | Planned | Planned | Planned |
-| Windows AMD64 cross-build | Docker / MinGW-w64 | Planned | Planned | Planned |
+| Windows AMD64 cross-build | Docker / MinGW-w64 | — | — | — |
+| Android APK | SDL3 starter or adopted Gradle/NDK project | — | — | — |
 
 Update this matrix whenever a capability changes. The dashboard screen registry selects language-specific rendering and actions; it does not imply support for unimplemented operations.
 
 ## Adopt an existing project
 
-From a clean, committed Git repository, run `feral init --dry-run` to inspect the proposed metadata, then `feral init` to commit adoption. Use `--cpp`, `--ruby`, `--python`, or `--vue` when multiple manifests exist, and `--target NAME` to override CMake executable discovery. Adoption never configures CMake or installs dependencies. Schema 3 stores runtime hints (`default_target`, `working_directory`, `arguments`, `environment`) and C++ layout hints. `feral run --target NAME` overrides the persisted target. Ambiguous targets require an explicit hint. Existing non-C++ lifecycle commands still require the adapter's native conventions. CMake subdirectory target discovery and arbitrary native presets are not yet implemented.
+From a clean, committed Git repository, run `feral init --dry-run` to inspect the proposed metadata, then `feral init` to commit adoption. Use `--cpp`, `--ruby`, `--python`, or `--vue` when multiple manifests exist, and `--target NAME` to override CMake executable discovery. Adoption never configures CMake or installs dependencies. Schema 3 stores runtime hints (`default_target`, `working_directory`, `arguments`, `environment`) and C++ layout hints. `feral run --target NAME` overrides the persisted target. Set the schema 3 runtime `working_directory` to `@artifact` for applications that load assets relative to the built executable. Ambiguous targets require an explicit hint. Existing non-C++ lifecycle commands still require the adapter's native conventions. CMake subdirectory target discovery and arbitrary native presets are not yet implemented.
 
 ## Feralfile and dashboard
 
@@ -201,6 +202,7 @@ feral module doctor tracy --target simulation
 | manyfold | Project | Offline asset cooking and embedding |
 | docker | Project | Debian Trixie build environment |
 | windows-amd64 | Project | Docker-hosted MinGW-w64 Windows Release build |
+| android | Project | Native SDL3 Android APK scaffold or existing pipeline adoption |
 | gitlab | Project | Debug, release, sanitizer and lint CI matrix |
 | deb | Project | CPack Debian binary packaging |
 
@@ -267,7 +269,7 @@ feral assets models --target presentation
 
 Codegen creates `content/skills.rb` and `tools/generate_skills.rb` with explicit CMake inputs, outputs, host Ruby discovery and target dependencies. The starter Ruby DSL emits deterministic C++ headers in the build directory; authored content is preserved on repetition. Ruby DSL files are executable code and must be trusted.
 
-Assets installs Manyfold and scaffolds a sample triangle mesh with an asset declaration. The generated CMake cooks the assets, links the typed index and embeds the bundle using an explicit producer dependency. Native embedding currently targets Linux/Android, not WASM. Android integration remains unverified.
+Assets installs Manyfold and scaffolds a sample triangle mesh with an asset declaration. The generated CMake cooks the assets, links the typed index and embeds the bundle using an explicit producer dependency. Native embedding currently targets Linux/Android, not WASM. A game must integrate its asset pipeline with its Android entry point; generated Android integration remains unverified.
 
 ## Development contexts
 
@@ -290,7 +292,7 @@ feral test
 | desktop-coverage | GCC coverage instrumentation |
 | desktop-tracy | RelWithDebInfo with Tracy |
 | browser | Emscripten configuration prefix; partial |
-| android | Reserved profile; configuration explicitly unsupported |
+| android | Gradle/NDK debug APK via checked-in Docker script |
 
 Build directories are isolated by platform and profile under `build/<platform>/<profile>/`. Sanitizer and lint profiles require the quality module; coverage and Tracy require their respective modules. Ruby, Python and Vue have a single default context today.
 
@@ -317,6 +319,80 @@ feral run
 ```
 
 Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_FRAME() and FERAL_PLOT(name, value). The module pins Tracy v0.13.1, enables on-demand localhost-only profiling, disables broadcast and system tracing, and defaults to no client dependency in ordinary fresh builds. Browser profiling is unsupported. Install and attach a matching Tracy GUI separately.
+
+## Build independence and supported technologies
+
+**Feral and its AST gems are generation-time tools, not build-time dependencies.**
+Commit all generated native files. A developer or CI agent cloning an existing
+project must not need to install Feral, run a Feral bootstrap, or have a Feralfile
+to build the native project. Feral commands are optional developer conveniences.
+Host-side Ruby used to compile project DSLs/assets is a separate native build
+dependency, not the Feral gem. Network acquisition of declared dependencies may
+still be necessary on the first build.
+
+| Platform | Native tools | Standalone entry point |
+|---|---|---|
+| Linux C++20/23 | GCC/Clang, CMake 3.24+, CTest; Ninja optional | `cmake -S . -B build/native && cmake --build build/native` |
+| Windows AMD64 from Linux | Docker, Debian Trixie, POSIX MinGW-w64 | `bash tools/cross-build-windows-amd64.sh` |
+| Android arm64 / x86-64 | Docker, JDK 21, Gradle, Android SDK 35, NDK 28.2, SDL3 | `bash android/build-in-docker.sh` |
+| Browser | Emscripten + CMake | `emcmake cmake -S . -B build/browser` (partial) |
+| Ruby | Ruby 4, Bundler, RSpec | `bundle install && bundle exec rspec` |
+| Python | Python 3.11+, uv, pytest | `uv sync --locked && uv run --locked pytest` |
+| Vue | Node.js, pnpm, Vite, TypeScript, Vitest | `pnpm install --frozen-lockfile && pnpm run build` |
+
+Example: scaffold a multi-platform C++ project:
+
+```sh
+feral new example --cpp
+cd example
+feral use windows-amd64
+feral use android
+feral build
+feral cross-build
+feral build --configuration android
+```
+
+This builds a desktop starter, a Windows executable and an independent SDL3
+Android starter. Integrate shared game libraries and platform-specific front
+ends explicitly. The Windows and Android generation paths have acceptance
+tests but require real Docker validation. Native library recipes are not an
+implicit promise of cross-platform portability; for example Linux-specific
+Vulkan SDK discovery, ELF asset embedding, and native-only tools may need
+additional platform integration.
+
+## Android APK build
+
+```sh
+feral new mobile_demo --cpp
+cd mobile_demo
+feral use android
+feral build --configuration android
+# Or from a fresh clone without Feral:
+bash android/build-in-docker.sh
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The Docker image installs JDK 21, SDK 35, build-tools 35.0.0,
+NDK 28.2.13676358 and CMake 3.31.6. Gradle uses AGP 8.7.3 and the
+wrapper and Java sources from SDL release-3.4.22. The default ABI is
+arm64-v8a; use `FERAL_ANDROID_ABI=x86_64` for an emulator. Gradle owns
+configuration, native compilation and APK assembly. Host Ruby remains
+available for project generators. Docker SDK provisioning accepts the SDK
+licenses; review them before running the image build if needed.
+
+The generated project uses an SDLActivity and an independent shared-library
+entry point in `android/native/`. Replace that starter and link your portable
+game libraries; installing the module does not automatically port an existing
+desktop game. Debug APKs are installable; production signing, publishing,
+device execution and instrumentation tests are not implemented by Feral. Run `FERAL_TEST_ANDROID_DOCKER=1 bundle exec rspec spec/android_spec.rb` to exercise a fresh-clone APK build without Feralfile.
+
+To adopt an existing working Android project (such as Fairlanes), provide
+`android/build-in-docker.sh`, `android/build-apk.sh`, Dockerfile, Gradle
+settings/build files and the Android manifest under the standard layout.
+`feral init --cpp --target GAME` detects the complete contract and enables the
+Android profile; `feral use android` records it without rewriting authored
+Android files. Use that project's existing ABI flags, assets and build options.
+Incomplete existing Android projects are rejected rather than overwritten.
 
 ## Windows AMD64 cross-build
 
@@ -457,7 +533,7 @@ bundle exec rake
 
 The development Gemfile pins Cast to a specific revision. RSpec and SimpleCov are included. A Debian-based Dockerfile and GitLab CI configuration are provided; GitHub Actions are not used.
 
-The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser packaging/run support, Android NDK/Gradle/APK lifecycle, graphical scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
+The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser packaging/run support, Android device execution, release signing, graphical desktop scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
 
 ### Dockerfile source tooling
 

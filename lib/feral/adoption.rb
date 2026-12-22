@@ -38,6 +38,7 @@ module Feral
       data["runtime"] = runtime
       if language == "cpp"
         data["configurations"] = %w[debug release desktop]
+        data["configurations"] << "android" if Android.installed?(@root)
         data["build"]["sources"] = %w[src source app].select { |p| File.directory?(File.join(@root, p)) }
         data["build"]["headers"] = %w[include inc].select { |p| File.directory?(File.join(@root, p)) }
         data["build"]["tests"] = %w[tests test spec].select { |p| File.directory?(File.join(@root, p)) }
@@ -86,7 +87,7 @@ module Feral
         raise Error, "invalid default target" unless runtime["default_target"].is_a?(String) && Project::NAME.match?(runtime["default_target"])
       end
       if runtime.key?("working_directory")
-        raise Error, "invalid working directory" unless safe_path?(runtime["working_directory"], dot: true)
+        raise Error, "invalid working directory" unless runtime["working_directory"] == "@artifact" || safe_path?(runtime["working_directory"], dot: true)
       end
       args = runtime.fetch("arguments", [])
       env = runtime.fetch("environment", {})

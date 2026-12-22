@@ -10,10 +10,18 @@ module Feral
         "python" => "Python 3.11+, uv, Git. pytest, coverage, Ruff and mypy are included.",
         "vue" => "Node.js, pnpm, Git. Vue, Vite, TypeScript, Vitest, ESLint and Prettier are included."
       }.fetch(language)
+      native = {
+        "cpp" => ["cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Debug", "cmake --build build/native", "ctest --test-dir build/native --output-on-failure", "./build/native/#{name}"],
+        "ruby" => ["bundle install", "bundle exec rspec", "bundle exec ruby app.rb"],
+        "python" => ["uv sync", "uv run pytest", "PYTHONPATH=src uv run python -m application"],
+        "vue" => ["pnpm install", "pnpm run build", "pnpm run test"]
+      }.fetch(language)
       commands = %w[configure build test run]
       commands += %w[coverage format format-check lint check] unless language == "cpp"
       "# #{name}\n\n## Development\n\n#{requirements}\n\n" +
-        "Run from the project root:\n\n" +
+        "Fresh-clone native build (Feral, Cast and DAST are not required):\n\n" +
+        "~~~sh\n#{native.join("\n")}\n~~~\n\n" +
+        "Optional Feral commands from the project root:\n\n" +
         "~~~sh\n#{commands.map { |command| "feral #{command}" }.join("\n")}\n~~~\n\n" +
         "Feral actions require a clean Git working tree. Generators commit each logical change; status and explain are read-only exceptions.\n\n" +
         "## Installed capabilities\n\n#{START}\n#{FINISH}\n"

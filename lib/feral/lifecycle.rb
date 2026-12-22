@@ -6,6 +6,9 @@ module Feral
     end
 
     def configure
+      if @context.platform == "android"
+        raise Error, "Android configuration is managed by Gradle; run feral build --configuration android"
+      end
       validate_policy!
       validate_profiling!
       require_module!("FeralCoverage", "coverage") if @context.configuration == "desktop-coverage"
@@ -21,6 +24,10 @@ module Feral
     end
 
     def build
+      if @context.platform == "android"
+        raise Error, "run feral use android first" unless Android.installed?(@context.project.root)
+        return call("bash", Android::DRIVER)
+      end
       configure
       call("cmake", "--build", @context.build_dir, "--config", @context.cmake_config)
     end
@@ -43,7 +50,8 @@ module Feral
       raise Error, "artifact escapes build directory" unless executable.start_with?(root + File::SEPARATOR)
       if @context.project.adopted?
         hint = @context.project.runtime
-        directory = File.realpath(File.join(@context.project.root, hint.fetch("working_directory", ".")))
+        working = hint.fetch("working_directory", ".")
+        directory = working == "@artifact" ? File.dirname(executable) : File.realpath(File.join(@context.project.root, working))
         root = @context.project.root
         raise Error, "runtime directory escapes project" unless directory == root || directory.start_with?(root + File::SEPARATOR)
         argv = [executable, *hint.fetch("arguments", [])]
@@ -101,7 +109,7 @@ module Feral
     end
 
     def clean
-      raise Error, "Android toolchain selection is not implemented yet" if @context.platform == "android"
+      raise Error, "Android clean is Gradle-managed; clean using the Android project tools" if @context.platform == "android"
       return unless File.exist?(@context.build_dir)
       call("cmake", "--build", @context.build_dir, "--config", @context.cmake_config, "--target", "clean")
     end
