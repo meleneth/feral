@@ -116,6 +116,7 @@ Status describes implementation, not end-to-end verification. Partial means only
 | Structural generators | Static libraries, links, recipes, generated content | Planned | Planned | Planned |
 | Framework-specific extensions | Planned | Rails planned | FastAPI planned | Planned |
 | Docker / GitLab generation | C++ modules | Planned | Planned | Planned |
+| Windows AMD64 cross-build | Docker / MinGW-w64 | Planned | Planned | Planned |
 
 Update this matrix whenever a capability changes. The dashboard screen registry selects language-specific rendering and actions; it does not imply support for unimplemented operations.
 
@@ -199,6 +200,7 @@ feral module doctor tracy --target simulation
 | vulkan | Target | Native Vulkan 1.2 SDK, offline shaders and Debian build dependencies |
 | manyfold | Project | Offline asset cooking and embedding |
 | docker | Project | Debian Trixie build environment |
+| windows-amd64 | Project | Docker-hosted MinGW-w64 Windows Release build |
 | gitlab | Project | Debug, release, sanitizer and lint CI matrix |
 | deb | Project | CPack Debian binary packaging |
 
@@ -316,6 +318,48 @@ feral run
 
 Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_FRAME() and FERAL_PLOT(name, value). The module pins Tracy v0.13.1, enables on-demand localhost-only profiling, disables broadcast and system tracing, and defaults to no client dependency in ordinary fresh builds. Browser profiling is unsupported. Install and attach a matching Tracy GUI separately.
 
+## Windows AMD64 cross-build
+
+From a clean C++ project on Linux with a working local Docker daemon:
+
+```sh
+feral use windows-amd64
+feral cross-build
+```
+
+The module generates a separate Dockerfile, a CMake toolchain and a
+standalone build script. Without Feral installed, run:
+
+```sh
+bash tools/cross-build-windows-amd64.sh
+```
+
+The script builds a Debian Trixie / Ruby 4 compiler image using the
+x86_64 MinGW-w64 POSIX-thread compiler, mounts the checkout at /workspace,
+and configures and builds Release in `build/windows/amd64-release/`.
+Build output is owned by the calling Linux user; the native build directory
+and Dockerfile are untouched. Repeated builds reuse the Docker layer cache
+and CMake build directory. Remove that Windows build directory to reset its
+CMake cache. The first build requires access to the image registry, Debian
+packages and any source dependencies. An ARM64 Linux host would need Docker
+AMD64 emulation.
+
+The toolchain searches target libraries and headers separately from Linux
+host programs (including Ruby and shader compilers), uses SOURCE mode for
+Feral recipes that support dependency modes, and prefers static MinGW runtime linkage. It builds
+Windows executables but does not run them or create an installer. Project
+sources and fetched dependencies must support Windows; native-only SDKs,
+host executables built by dependency subprojects, runtime assets and extra
+DLLs may need project-specific integration. The cross-build command always
+uses Release irrespective of the active native configuration.
+
+The opt-in Docker acceptance test checks the output's PE32+ and AMD64
+machine headers:
+
+```sh
+FERAL_TEST_WINDOWS_DOCKER=1 bundle exec rspec spec/windows_cross_build_spec.rb
+```
+
 ## Debian packaging
 
 ```sh
@@ -353,6 +397,7 @@ Commands are prefixed with feral unless otherwise noted.
 | explain COMMAND | Print equivalent explicit invocation for a lifecycle command |
 | configure | Configure native tooling / resolve dependencies |
 | build, test, run | Native lifecycle |
+| cross-build | Docker Windows AMD64 Release build (requires windows-amd64 module) |
 | clean | C++ build cleanup |
 | coverage | Coverage report |
 | format | Apply formatting and commit changes |

@@ -53,6 +53,17 @@ module Feral
       end
     end
 
+    def cross_build
+      # This command selects its own isolated Windows Release build, like package.
+      script = WindowsCrossBuild::SCRIPT
+      installed = WindowsCrossBuild::FILES.all? do |path|
+        full = File.join(@context.project.root, path)
+        File.file?(full) && File.realpath(full) == full
+      end
+      raise Error, "run feral use windows-amd64 first" unless installed
+      call("bash", script)
+    end
+
     def package
       require_desktop!("package")
       require_module!("FeralDeb", "deb")

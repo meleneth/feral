@@ -2,6 +2,7 @@ module Feral
   class ModuleInspection
     Result = Struct.new(:name, :state, :details, keyword_init: true)
     FILES = {
+      "windows-amd64"=>WindowsCrossBuild::FILES,
       "vulkan"=>%w[cmake/FeralVulkan.cmake],
       "deb"=>%w[cmake/FeralDeb.cmake packaging/debian/metadata.cmake packaging/debian/README.md packaging/debian/validate.cmake],
       "quality"=>%w[cmake/FeralQuality.cmake .clang-tidy],
@@ -21,6 +22,7 @@ module Feral
       return result(entry, "unsupported", "language #{@project.language}") unless entry.languages.include?(@project.language)
       raise Error, "#{entry.name} does not accept --target" if target && entry.scope != "target"
       return inspect_docker(entry) if entry.name == "docker"
+      return inspect_cross_build(entry) if entry.name == "windows-amd64"
       @document ||= CMake::AST.parse_file(File.join(@project.root, "CMakeLists.txt"))
       target ||= @project.primary_target
       if Recipes::CATALOG.key?(entry.name)
@@ -60,6 +62,19 @@ module Feral
       commands(:target_link_libraries, target).any? do |command|
         @document.nodes.include?(command) && command.arguments.drop(1).any? { |arg| arg.raw == dependency }
       end
+    end
+
+    def inspect_cross_build(entry)
+      paths = WindowsCrossBuild::FILES
+      present = paths.select { |path| file?(path) }
+      return result(entry, "available", "not installed") if present.empty? && !recorded?(entry.name)
+      missing = paths - present
+      return result(entry, "incomplete", "missing #{missing.join(', ')}") unless missing.empty?
+      return result(entry, "incomplete", "missing README entry") unless recorded?(entry.name)
+      expected = [WindowsCrossBuild.dockerfile, WindowsCrossBuild.toolchain, WindowsCrossBuild.script]
+      changed = paths.zip(expected).reject { |path, source| File.binread(File.join(@project.root, path)) == source }.map(&:first)
+      return result(entry, "conflicting", "customized #{changed.join(', ')}") unless changed.empty?
+      result(entry, "installed", "Windows AMD64 Docker cross-build files present")
     end
 
     def inspect_docker(entry)

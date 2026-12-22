@@ -34,6 +34,7 @@ module Feral
     end
 
     BUILTINS = [
+      Entry.new(name: "windows-amd64", kind: "module", scope: "project", summary: "Docker MinGW-w64 Windows AMD64 Release cross-build", usage: "feral cross-build") { |editor, _| editor.windows_amd64 },
       Entry.new(name: "vulkan", kind: "module", scope: "target", summary: "Native Vulkan 1.2 SDK, offline shaders and Debian packages", usage: "feral use vulkan --target TARGET; feral_compile_shader(TARGET SOURCE OUTPUT)") { |editor, target| editor.vulkan(target: target) },
       Entry.new(name: "deb", kind: "module", scope: "project", summary: "Native Debian binary packaging through CPack", usage: "Edit packaging/debian/metadata.cmake; feral package") { |editor, _| editor.deb },
       Entry.new(name: "quality", kind: "module", scope: "project", summary: "Strict compiler diagnostics and sanitizer profiles", usage: "feral activate desktop-asan; feral test") { |editor, _| editor.quality },
