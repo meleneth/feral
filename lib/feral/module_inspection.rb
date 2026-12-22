@@ -3,6 +3,8 @@ module Feral
     Result = Struct.new(:name, :state, :details, keyword_init: true)
     FILES = {
       "android"=>Android::REQUIRED,
+      "browser"=>Browser::FILES,
+      "release"=>ReleasePackaging::FILES,
       "windows-amd64"=>WindowsCrossBuild::FILES,
       "vulkan"=>%w[cmake/FeralVulkan.cmake],
       "deb"=>%w[cmake/FeralDeb.cmake packaging/debian/metadata.cmake packaging/debian/README.md packaging/debian/validate.cmake],
@@ -160,6 +162,11 @@ module Feral
         return result(entry, "incomplete", "missing module include") if includes.empty?
         return result(entry, "conflicting", "ambiguous module include") unless includes.length == 1 && @document.nodes.include?(includes.first)
         CMake::AST.parse_file(File.join(@project.root, module_file))
+      end
+      if entry.name == "browser"
+        return result(entry, "incomplete", "missing browser profiles") unless (%w[browser browser-release] - @project.configurations).empty?
+        bindings = commands(:feral_browser, target)
+        return result(entry, "incomplete", "missing browser target binding") unless bindings.one? && @document.nodes.include?(bindings.first)
       end
       if entry.name == "vulkan"
         bindings = commands(:feral_vulkan, target)

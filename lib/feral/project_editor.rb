@@ -9,6 +9,8 @@ module Feral
     include DebianPackaging
     include WindowsCrossBuild
     include Android
+    include Browser
+    include ReleasePackaging
     ARG = CMake::AST::Argument
     DEPENDENCY = /\A([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)@([A-Za-z0-9_.\/-]+)\z/
 

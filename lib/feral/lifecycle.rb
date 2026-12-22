@@ -9,6 +9,7 @@ module Feral
       if @context.platform == "android"
         raise Error, "Android configuration is managed by Gradle; run feral build --configuration android"
       end
+      require_module!("FeralBrowser", "browser") if @context.platform == "browser"
       validate_policy!
       validate_profiling!
       require_module!("FeralCoverage", "coverage") if @context.configuration == "desktop-coverage"
@@ -33,13 +34,18 @@ module Feral
     end
 
     def test
-      require_desktop!("test")
+      require_desktop!("test") unless @context.platform == "browser"
       build
       call("ctest", "--test-dir", @context.build_dir, "-C", @context.cmake_config,
            "--output-on-failure", "--no-tests=error")
     end
 
     def run
+      if @context.platform == "browser"
+        raise Error, "browser run not implemented without the browser module; run feral use browser" unless module_installed?("FeralBrowser")
+        build
+        return call("bash", Browser::SERVER, @context.cmake_config)
+      end
       require_desktop!("run")
       build
       graph = CMake::AST::FileAPI.read(@context.build_dir)
@@ -70,6 +76,11 @@ module Feral
       end
       raise Error, "run feral use windows-amd64 first" unless installed
       call("bash", script)
+    end
+
+    def release
+      raise Error, "run feral use release first" unless ReleasePackaging::FILES.all? { |path| File.file?(File.join(@context.project.root, path)) }
+      call("python3", ReleasePackaging::SCRIPT)
     end
 
     def package

@@ -34,6 +34,8 @@ module Feral
     end
 
     BUILTINS = [
+      Entry.new(name: "release", kind: "module", scope: "project", summary: "Local release archives, SHA-256 and versioned manifests", usage: "Edit packaging/release.json; feral release") { |editor, _| editor.release_packaging },
+      Entry.new(name: "browser", kind: "module", scope: "project", summary: "Standalone Emscripten browser build and local static serving", usage: "feral build --configuration browser-release") { |editor, _| editor.browser },
       Entry.new(name: "android", kind: "module", scope: "project", summary: "Standalone SDL3 Android SDK/NDK/Gradle APK scaffold or existing Android project adoption", usage: "feral build --configuration android") { |editor, _| editor.android },
       Entry.new(name: "windows-amd64", kind: "module", scope: "project", summary: "Docker MinGW-w64 Windows AMD64 Release cross-build", usage: "feral cross-build") { |editor, _| editor.windows_amd64 },
       Entry.new(name: "vulkan", kind: "module", scope: "target", summary: "Native Vulkan 1.2 SDK, offline shaders and Debian packages", usage: "feral use vulkan --target TARGET; feral_compile_shader(TARGET SOURCE OUTPUT)") { |editor, target| editor.vulkan(target: target) },

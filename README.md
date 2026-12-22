@@ -118,6 +118,8 @@ Status describes implementation, not end-to-end verification. Partial means only
 | Docker / GitLab generation | C++ modules | Planned | Planned | Planned |
 | Windows AMD64 cross-build | Docker / MinGW-w64 | — | — | — |
 | Android APK | SDL3 starter or adopted Gradle/NDK project | — | — | — |
+| Browser WebAssembly | Emscripten CMake profiles, static web artifacts | — | — | — |
+| Release engineering | Curated ZIPs and existing packages, checksums and inventory | — | — | — |
 
 Update this matrix whenever a capability changes. The dashboard screen registry selects language-specific rendering and actions; it does not imply support for unimplemented operations.
 
@@ -203,6 +205,8 @@ feral module doctor tracy --target simulation
 | docker | Project | Debian Trixie build environment |
 | windows-amd64 | Project | Docker-hosted MinGW-w64 Windows Release build |
 | android | Project | Native SDL3 Android APK scaffold or existing pipeline adoption |
+| browser | Project | Emscripten build, asset preload and local static serving |
+| release | Project | Versioned local artifact packaging and SHA-256 inventory |
 | gitlab | Project | Debug, release, sanitizer and lint CI matrix |
 | deb | Project | CPack Debian binary packaging |
 
@@ -291,7 +295,7 @@ feral test
 | desktop-lint | clang-tidy during compilation |
 | desktop-coverage | GCC coverage instrumentation |
 | desktop-tracy | RelWithDebInfo with Tracy |
-| browser | Emscripten configuration prefix; partial |
+| browser / browser-release | Emscripten Debug / Release builds |
 | android | Gradle/NDK debug APK via checked-in Docker script |
 
 Build directories are isolated by platform and profile under `build/<platform>/<profile>/`. Sanitizer and lint profiles require the quality module; coverage and Tracy require their respective modules. Ruby, Python and Vue have a single default context today.
@@ -335,7 +339,7 @@ still be necessary on the first build.
 | Linux C++20/23 | GCC/Clang, CMake 3.24+, CTest; Ninja optional | `cmake -S . -B build/native && cmake --build build/native` |
 | Windows AMD64 from Linux | Docker, Debian Trixie, POSIX MinGW-w64 | `bash tools/cross-build-windows-amd64.sh` |
 | Android arm64 / x86-64 | Docker, JDK 21, Gradle, Android SDK 35, NDK 28.2, SDL3 | `bash android/build-in-docker.sh` |
-| Browser | Emscripten + CMake | `emcmake cmake -S . -B build/browser` (partial) |
+| Browser | Activated Emscripten SDK, CMake, Python 3 for serving | `bash tools/build-browser.sh Release` |
 | Ruby | Ruby 4, Bundler, RSpec | `bundle install && bundle exec rspec` |
 | Python | Python 3.11+, uv, pytest | `uv sync --locked && uv run --locked pytest` |
 | Vue | Node.js, pnpm, Vite, TypeScript, Vitest | `pnpm install --frozen-lockfile && pnpm run build` |
@@ -436,6 +440,68 @@ machine headers:
 FERAL_TEST_WINDOWS_DOCKER=1 bundle exec rspec spec/windows_cross_build_spec.rb
 ```
 
+## Browser WebAssembly
+
+```sh
+feral new glasshouse --cpp
+cd glasshouse
+feral use browser
+# Activate an externally installed Emscripten SDK first.
+feral build --configuration browser-release
+feral run --configuration browser-release
+```
+
+Standalone equivalents: `bash tools/build-browser.sh Release` and
+`bash tools/serve-browser.sh Release`. The browser directory contains
+index.html, index.js, index.wasm and optional preloaded assets. Debug and
+Release are isolated. Set `-DFERAL_BROWSER_WEBGL2=ON` or
+`-DFERAL_BROWSER_ASSETS=/absolute/path` on the standalone build command
+when compatible with your application. Build options and assets are native
+CMake inputs; no Feral gem is needed. Serve on localhost port 12333 by default.
+Node-based CTest can test compatible non-graphical binaries; a real browser
+must verify graphical behavior. Browser-specific entry points, native Vulkan
+ports, audio, threads, Manyfold embedding and automated browser testing are
+not provided by this module.
+
+For the separate SDL3 acceptance playground, run
+`bash examples/glasshouse.sh /path/to/glasshouse` from the Feral checkout.
+It creates a separate Git repository, not a Hyperverse migration. The full
+SDK/build/browser matrix is still unverified. Enable the opt-in real compiler
+test with `FERAL_TEST_BROWSER=1 bundle exec rspec spec/browser_release_spec.rb`.
+
+## Release engineering
+
+```sh
+feral use release
+# Edit and commit packaging/release.json, then build its declared inputs.
+feral release
+# Equivalent standalone invocation:
+python3 tools/package-release.py
+```
+
+Example manifest:
+
+```json
+{
+  "schema": 1,
+  "name": "example",
+  "version": "0.1.0",
+  "artifacts": [
+    {"platform": "browser", "architecture": "wasm32", "source": "build/browser/browser-release/web", "format": "zip"}
+  ]
+}
+```
+
+Use an explicitly curated staging directory for ZIP creation. Existing ZIP,
+DEB, APK, AppImage and tar.gz files can be collected without repackaging;
+build those with native tools first. ZIP creation normalizes timestamps,
+ordering and basic permissions. The output under build/releases/NAME/VERSION
+contains archives, manifest.json and SHA256SUMS. Identical reruns are allowed;
+changed content under the same version is rejected. Python 3.11+ is required.
+This is release collection, not a package builder for every format.
+Signing, SBOMs, publication, installer verification and compiler
+reproducibility are not yet implemented. Nothing is uploaded automatically.
+
 ## Debian packaging
 
 ```sh
@@ -480,6 +546,7 @@ Commands are prefixed with feral unless otherwise noted.
 | format-check, lint | Non-mutating source checks |
 | check | Language-specific checks and tests |
 | package | Native C++ Debian package |
+| release | Package prebuilt curated artifacts and write checksums |
 | modules [--cpp\|--ruby\|--python\|--vue] | List available modules and recipes |
 | module info NAME | Catalog details |
 | module status [NAME] [--target TARGET] | Inspect project installation |
@@ -533,7 +600,7 @@ bundle exec rake
 
 The development Gemfile pins Cast to a specific revision. RSpec and SimpleCov are included. A Debian-based Dockerfile and GitLab CI configuration are provided; GitHub Actions are not used.
 
-The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser packaging/run support, Android device execution, release signing, graphical desktop scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
+The repository contains regression and acceptance tests, but the current full suite and downstream integration matrix have not been verified. In particular, browser graphical acceptance, Android device execution, release signing, graphical desktop scaffolds, Zsh integration, multi-language components, module migration/repair, coverage thresholds and fully pinned build environments remain unfinished. Generated Docker and CI files preserve authored edits and may need additional tools for optional capabilities. External-tool mutation tracking does not yet support arbitrary deletions or renames.
 
 ### Dockerfile source tooling
 
@@ -580,3 +647,9 @@ Manyfold supplies CMake commands without a link target. The editor's
 options. In AUTO it builds that variant from the pin if unavailable.
 The Debian package names are `libozz-animation-dev`, `libtracy-dev` and
 `manyfold-dev`. Only select these for Docker installation where supplied.
+
+### Ecosystem verification
+
+Run the [Codex matrix verification task](tasks/matrix-verify.md) on a
+workstation with the actual SDKs. It requires exit-code-based results and
+keeps full logs on disk rather than passing them through the model.

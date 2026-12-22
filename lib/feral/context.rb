@@ -17,6 +17,7 @@ module Feral
       "desktop-coverage" => ["desktop", "Debug"],
       "desktop-tracy" => ["desktop", "RelWithDebInfo"],
       "browser" => ["browser", "Debug"],
+      "browser-release" => ["browser", "Release"],
       "android" => ["android", "Debug"]
     }.transform_values(&:freeze).freeze
     CONFIGS = PROFILES.keys.freeze
@@ -120,6 +121,7 @@ module Feral
     end
     def configure_options
       case configuration
+      when "browser", "browser-release" then return %w[-DFERAL_DEPENDENCIES=SOURCE -DFERAL_SANITIZER=none -DFERAL_COVERAGE=OFF -DFERAL_CLANG_TIDY=OFF -DFERAL_TRACY=OFF]
       when "desktop-coverage" then return ["-DFERAL_COVERAGE=ON", "-DFERAL_SANITIZER=none", "-DFERAL_CLANG_TIDY=OFF"]
       when "desktop-tracy" then return ["-DFERAL_TRACY=ON", "-DFERAL_SANITIZER=none", "-DFERAL_CLANG_TIDY=OFF"]
       when "desktop-asan" then return ["-DFERAL_SANITIZER=address", "-DFERAL_CLANG_TIDY=OFF"]
