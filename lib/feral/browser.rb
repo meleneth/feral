@@ -14,18 +14,7 @@ module Feral
            "Run `feral build --configuration browser-release` or `bash #{DRIVER} Release`. Serve with `bash #{SERVER} Release`. The browser output is isolated in the build directory.") do |document|
         raise Error, "browser requires an executable" unless document.target(target).declaration.name.casecmp?("add_executable")
         Browser.files.each do |path, content|
-          full = File.join(@project.root, path)
-          parent = File.dirname(full)
-          until parent == @project.root
-            raise Error, "unsafe browser directory: #{parent}" if File.symlink?(parent) ||
-              (File.exist?(parent) && !File.directory?(parent))
-            parent = File.dirname(parent)
-          end
-          if File.exist?(full) || File.symlink?(full)
-            raise Error, "conflicting browser file: #{path}" unless File.file?(full) &&
-              File.realpath(full) == full && File.binread(full) == content
-          end
-          scaffold(path, content)
+          scaffold_build_file(path, content, "browser", driver: path == DRIVER)
         end
         ensure_statement(document, "include(#{MODULE})", key: ["include", MODULE])
         ensure_statement(document, "feral_browser(#{target})", key: ["feral_browser"])
@@ -65,7 +54,7 @@ module Feral
             endif()
           endfunction()
         CMAKE
-        DRIVER => <<~'BASH',
+        DRIVER => <<~'BASH'.sub("@JOBS@", BUILD_JOBS_SHELL),
           #!/usr/bin/env bash
           set -euo pipefail
           root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -78,6 +67,7 @@ module Feral
           esac
           command -v emcmake >/dev/null || { echo "Activate the Emscripten SDK first." >&2; exit 1; }
           build="$root/build/browser/$profile"
+          export CMAKE_BUILD_PARALLEL_LEVEL="@JOBS@"
           emcmake cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE="$config" \
             -DFERAL_DEPENDENCIES=SOURCE -DFERAL_SANITIZER=none -DFERAL_COVERAGE=OFF \
             -DFERAL_CLANG_TIDY=OFF -DFERAL_TRACY=OFF "$@"

@@ -82,6 +82,26 @@ module Feral
       document.append_command(desired.name, *desired.arguments.map(&:raw))
     end
 
+    def scaffold_build_file(path, source, kind, driver:)
+      full = File.join(@project.root, path)
+      parent = File.dirname(full)
+      until parent == @project.root
+        raise Error, "unsafe #{kind} directory: #{parent}" if File.symlink?(parent) ||
+          (File.exist?(parent) && !File.directory?(parent))
+        parent = File.dirname(parent)
+      end
+      return scaffold(path, source) unless File.exist?(full) || File.symlink?(full)
+
+      conflict = "conflicting #{kind} file: #{path}"
+      raise Error, conflict unless File.file?(full) && File.realpath(full) == full
+      current = File.binread(full)
+      return if current == source
+
+      # Upgrade only the exact driver emitted before the job limit was added.
+      raise Error, conflict unless driver && current == source.lines.reject { |line| line.include?("CMAKE_BUILD_PARALLEL_LEVEL") }.join
+      atomic_write(full, source)
+    end
+
     def scaffold(relative, content)
       path = File.join(@project.root, relative)
       # Existing authored content is intentionally never overwritten.

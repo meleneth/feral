@@ -230,7 +230,7 @@ module Feral
           apt_install packages
           workdir "/workspace"
           append_copy ".", "."
-          append_run "cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug " \
+          append_run "export CMAKE_BUILD_PARALLEL_LEVEL=#{BUILD_JOBS_SHELL} && cmake -S . -B build/container -G Ninja -DCMAKE_BUILD_TYPE=Debug " \
             "&& cmake --build build/container " \
             "&& ctest --test-dir build/container --output-on-failure --no-tests=error"
           cmd %w[ctest --test-dir build/container --output-on-failure --no-tests=error]
@@ -259,6 +259,7 @@ module Feral
             - apt-get update
             - apt-get install -y --no-install-recommends #{native_packages(vulkan).join(" ")}
           script:
+            - export CMAKE_BUILD_PARALLEL_LEVEL=#{BUILD_JOBS_SHELL}
             - cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DFERAL_SANITIZER="$SANITIZER" -DFERAL_CLANG_TIDY="$TIDY"
             - cmake --build build/ci
             - ctest --test-dir build/ci --output-on-failure --no-tests=error

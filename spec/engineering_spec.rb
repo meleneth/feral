@@ -37,6 +37,8 @@ RSpec.describe "Engineering policies" do
     original = File.read(path)
     data = YAML.safe_load(original)
     expect(data["desktop"]["parallel"]["matrix"].length).to eq(3)
+    expect(data["desktop"]["script"].first).to eq('export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-6}')
+    expect(File.read(File.join(@root, "Dockerfile"))).to include('CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-6}')
     File.write(path, original + "# custom\n")
     Feral::GitRepository.new(@root).commit("Customize CI", paths: [".gitlab-ci.yml"])
     @editor.ci

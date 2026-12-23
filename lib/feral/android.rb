@@ -66,6 +66,7 @@ module Feral
         "android/build.gradle" => "plugins { id 'com.android.application' version '#{AGP}' apply false }\n",
         "android/app/build.gradle" => <<~GRADLE,
           plugins { id 'com.android.application' }
+          def jobs = (System.getenv('CMAKE_BUILD_PARALLEL_LEVEL') ?: '#{DEFAULT_BUILD_JOBS}').toInteger()
           def abi = providers.environmentVariable('FERAL_ANDROID_ABI').getOrElse('arm64-v8a')
           if (!(abi in ['arm64-v8a', 'x86_64'])) {
               throw new GradleException("Unsupported Android ABI: " + abi)
@@ -84,7 +85,7 @@ module Feral
                   ndk { abiFilters abi }
                   externalNativeBuild {
                       cmake {
-                          arguments '-DANDROID_STL=c++_shared'
+                          arguments '-DANDROID_STL=c++_shared', "-DCMAKE_JOB_POOLS=feral_compile=$jobs", '-DCMAKE_JOB_POOL_COMPILE=feral_compile'
                           targets 'main'
                       }
                   }
@@ -187,7 +188,7 @@ module Feral
     end
 
     def self.apk_script
-      <<~'BASH'.gsub("@SDL_TAG@", SDL)
+      <<~'BASH'.gsub("@SDL_TAG@", SDL).sub("@JOBS@", BUILD_JOBS_SHELL)
         #!/usr/bin/env bash
         set -euo pipefail
         cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
@@ -202,13 +203,13 @@ module Feral
         [[ "$(git -C vendor/SDL describe --tags --exact-match HEAD)" == @SDL_TAG@ ]] || {
           echo "Unexpected SDL checkout; use the declared tag." >&2; exit 1;
         }
-        bash vendor/SDL/android-project/gradlew -p "$PWD" --no-daemon :app:assembleDebug
+        bash vendor/SDL/android-project/gradlew -p "$PWD" --no-daemon --max-workers="@JOBS@" :app:assembleDebug
         printf 'APK: %s/app/build/outputs/apk/debug/app-debug.apk\n' "$PWD"
       BASH
     end
 
     def self.docker_script
-      <<~'BASH'
+      <<~'BASH'.sub("@JOBS@", BUILD_JOBS_SHELL)
         #!/usr/bin/env bash
         set -euo pipefail
         root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -221,6 +222,7 @@ module Feral
         docker build --platform linux/amd64 --iidfile "$scratch/image" "$root/android"
         docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
           -e HOME=/workspace/android/.build-home -e JAVA_TOOL_OPTIONS=-Duser.home=/workspace/android/.build-home \
+          -e CMAKE_BUILD_PARALLEL_LEVEL="@JOBS@" \
           -e GRADLE_USER_HOME=/workspace/android/.build-home/gradle \
           -e ANDROID_USER_HOME=/workspace/android/.build-home/.android \
           -e ANDROID_HOME=/opt/android-sdk -e FERAL_ANDROID_ABI="$abi" \

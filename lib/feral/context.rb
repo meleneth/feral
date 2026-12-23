@@ -1,6 +1,9 @@
 require_relative "project_layout"
 
 module Feral
+  DEFAULT_BUILD_JOBS = 6
+  BUILD_JOBS_SHELL = "${CMAKE_BUILD_PARALLEL_LEVEL:-#{DEFAULT_BUILD_JOBS}}".freeze
+
   class Error < StandardError; end
 
   class Project

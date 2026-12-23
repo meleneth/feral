@@ -19,18 +19,7 @@ module Feral
           TOOLCHAIN => WindowsCrossBuild.toolchain,
           SCRIPT => WindowsCrossBuild.script
         }.each do |path, source|
-          full = File.join(@project.root, path)
-          parent = File.dirname(full)
-          until parent == @project.root
-            raise Error, "unsafe cross-build directory: #{parent}" if File.symlink?(parent) ||
-              (File.exist?(parent) && !File.directory?(parent))
-            parent = File.dirname(parent)
-          end
-          if File.exist?(full) || File.symlink?(full)
-            raise Error, "conflicting cross-build file: #{path}" unless File.file?(full) &&
-              File.realpath(full) == full && File.binread(full) == source
-          end
-          scaffold(path, source)
+          scaffold_build_file(path, source, "cross-build", driver: path == SCRIPT)
         end
       end
     end
@@ -70,7 +59,7 @@ module Feral
     end
 
     def self.script
-      <<~'BASH'
+      <<~'BASH'.sub("@JOBS@", BUILD_JOBS_SHELL)
         #!/usr/bin/env bash
         set -euo pipefail
 
@@ -90,6 +79,7 @@ module Feral
           "$root/docker/windows-amd64"
         image="$(cat "$scratch/image")"
         docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+          --env CMAKE_BUILD_PARALLEL_LEVEL="@JOBS@" \
           --env HOME=/tmp --workdir /workspace \
           --mount "type=bind,source=$root,target=/workspace" "$image" \
           bash -euo pipefail -c '

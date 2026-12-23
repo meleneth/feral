@@ -68,6 +68,12 @@ Jump to [examples](#examples), [technical reference](#technical-reference), [com
 
 ## Examples
 
+Feral defaults to six parallel compile jobs per C++ build. Set
+`CMAKE_BUILD_PARALLEL_LEVEL=2 feral build` to use two, for example. Independent
+builds each get their own limit. Newly generated Docker, GitLab, Android,
+Windows and browser builds use the same default. Run `feral use windows-amd64`
+or `feral use browser` again to update an unmodified older driver.
+
 ### Build without Feral
 
 The generated project includes CMake, a C++20 executable, a CTest smoke test, strict GNU/Clang warnings, a compilation database, Git and a README. C++ is the default language if none is specified.

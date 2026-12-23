@@ -178,7 +178,11 @@ module Feral
     end
 
     def execute(*argv)
-      system(*argv, chdir: @context.project.root)
+      env = {}
+      if %w[cmake emcmake].include?(argv.first) && ENV["CMAKE_BUILD_PARALLEL_LEVEL"].to_s.empty?
+        env["CMAKE_BUILD_PARALLEL_LEVEL"] = DEFAULT_BUILD_JOBS.to_s
+      end
+      system(env, *argv, chdir: @context.project.root)
     end
   end
 end

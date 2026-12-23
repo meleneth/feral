@@ -2,6 +2,7 @@
 
 require "cmake/ast"
 require "dast"
+require_relative "context"
 require_relative "dependency"
 require_relative "dependency_versions"
 
@@ -84,7 +85,7 @@ module Feral
           apt_install %w[ca-certificates git cmake ninja-build g++] + packages
           workdir "/workspace"
           append_copy ".", "."
-          append_run "cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure"
+          append_run "export CMAKE_BUILD_PARALLEL_LEVEL=#{BUILD_JOBS_SHELL} && cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure"
         end
       end.to_source
     end
