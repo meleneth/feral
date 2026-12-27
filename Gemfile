@@ -5,3 +5,4 @@ gemspec
 gem "rspec", "~> 3.13"
 gem "simplecov", "~> 0.22"
 gem "rake", "~> 13.2"
+gem "gast", git: "https://github.com/meleneth/gast.git", ref: "b72bf836bdfa89c71ac5250868976f351623161d"

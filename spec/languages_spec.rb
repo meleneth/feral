@@ -20,6 +20,14 @@ RSpec.describe Feral::Languages do
     end
   end
 
+  it "declares Ruby tooling dependencies in the generated Gemfile" do
+    Dir.mktmpdir do |dir|
+      described_class.fetch("ruby").scaffold(dir, "example")
+      dependencies = GAST.parse_file(File.join(dir, "Gemfile")).gems.to_h { |gem| [gem.name, gem.requirements] }
+      expect(dependencies).to eq("rspec" => ["~> 3.13"], "simplecov" => ["~> 0.22"], "rubocop" => ["~> 1.70"])
+    end
+  end
+
   it "preserves compatibility with old C++ manifests" do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "Feralfile")
