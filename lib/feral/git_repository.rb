@@ -46,7 +46,7 @@ module Feral
           actual = changed_paths
           raise Error, "unexpected concurrent changes; refusing to commit" unless (actual - paths).empty?
           changes.each do |path, (_, expected)|
-            raise Error, "file changed during generation: #{relative(path)}" unless File.file?(path) && !File.symlink?(path) && File.binread(path) == expected
+            raise Error, "file changed during generation: #{relative(path)}" unless expected_file_state?(path, expected)
           end
           raise Error, "HEAD changed during generation" unless git("rev-parse", "HEAD").strip == head
           raise Error, "index changed during generation" unless git("diff", "--cached", "--name-only").empty?
@@ -56,9 +56,17 @@ module Feral
           # Never reset or clean an entire repository. On failure restore only
           # our own writes, and only while the expected bytes are still present.
           if git("rev-parse", "HEAD").strip == head
-            changes.each do |path, (original, expected)|
-              next unless File.file?(path) && !File.symlink?(path) && File.binread(path) == expected
-              original.nil? ? File.delete(path) : File.binwrite(path, original)
+            changes.each do |path, (original, expected, mode)|
+              next unless expected_file_state?(path, expected)
+              if expected.nil?
+                next unless original && File.realpath(File.dirname(path)) == File.dirname(path)
+                File.open(path, File::WRONLY | File::CREAT | File::EXCL, mode || 0644) { |file| file.binmode; file.write(original) }
+                File.chmod(mode, path) if mode
+              elsif original.nil?
+                File.delete(path)
+              else
+                File.binwrite(path, original)
+              end
             end
             # A failed commit may have staged our files. Leave any unrelated
             # index entries untouched; require manual recovery if hooks changed them.
@@ -106,8 +114,23 @@ module Feral
         path.split("/").none? { |part| %w[. .. .git].include?(part) } &&
         File.expand_path(path, @root).delete_prefix(@root + File::SEPARATOR) == path
       full = File.join(@root, path)
-      raise Error, "not a regular project file: #{path}" unless File.file?(full) &&
-        !File.symlink?(full) && File.realpath(full) == full
+      if !File.exist?(full) && !File.symlink?(full)
+        # Explicitly tracked removals are valid transaction paths; never stage
+        # an absent arbitrary path or follow a symlinked parent.
+        raise Error, "not a tracked project file: #{path}" unless tracked_files.include?(path) &&
+          File.realpath(File.dirname(full)) == File.dirname(full)
+      else
+        raise Error, "not a regular project file: #{path}" unless File.file?(full) &&
+          !File.symlink?(full) && File.realpath(full) == full
+      end
+    end
+
+    def expected_file_state?(path, expected)
+      if expected.nil?
+        !File.exist?(path) && !File.symlink?(path)
+      else
+        File.file?(path) && !File.symlink?(path) && File.realpath(path) == path && File.binread(path) == expected
+      end
     end
 
     def relative(path)

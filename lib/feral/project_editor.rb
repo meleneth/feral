@@ -161,7 +161,7 @@ module Feral
       document.insert_after(declaration, "FetchContent_MakeAvailable(#{name})")
     end
 
-    def edit(key, message, description)
+    def edit(key, message, description, previous_description: nil)
       repository = GitRepository.new(@project.root)
       @changes = {}
       @replaced = {}
@@ -172,7 +172,7 @@ module Feral
         atomic_write(@path, document.to_source) if document && before != document.to_source
         path = File.join(@project.root, "README.md")
         original = File.file?(path) ? File.binread(path) : Documentation.bootstrap(@project.name, @project.language)
-        updated = Documentation.add(original, key, description)
+        updated = Documentation.add(original, key, description, previous: previous_description)
         if File.file?(path)
           atomic_write(path, updated) unless File.binread(path) == updated
         else

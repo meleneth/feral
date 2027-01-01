@@ -359,7 +359,25 @@ feral format-check
 feral lint
 ```
 
-C++ coverage requires native GCC and gcovr. It resets counters, runs CTest, and emits HTML and Cobertura XML in `build/desktop/desktop-coverage/coverage/`. Reports filter to src/ and include/. Formatting and lint operate on first-party sources; lint uses the compilation database. The CMake targets format, format-check, lint and coverage are available independently of Feral (coverage requires an instrumented configuration). Source tooling uses host Ruby and the corresponding installed tools.
+### Native source tooling (no Feral or Ruby needed)
+
+Once installed, run the same capabilities directly through CMake:
+
+```sh
+cmake -S . -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DFERAL_COVERAGE=ON
+cmake --build build/coverage --target coverage
+
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/native --target format
+cmake --build build/native --target format-check
+cmake --build build/native --target lint
+```
+
+Coverage requires native GCC and gcovr. The native target builds instrumented targets, resets counters within the configured build tree, runs CTest and writes HTML and Cobertura XML to the build directory's `coverage/`. Source filters cover `src/` and `include/`. Formatting uses clang-format on first-party files; lint uses LLVM 19+ run-clang-tidy against first-party compilation database entries. No Feral-generated Ruby driver is installed. Feral's lifecycle commands remain optional shortcuts to the native targets.
+
+For existing projects generated before this change, update Feral and run `feral use coverage`, `feral use clang-format`, and `feral use clang-tidy` for the capabilities you installed. Recognized, unmodified legacy modules and helpers are migrated transactionally; customized files are never silently overwritten or deleted. The formatter and linter share a legacy helper, so the upgrade switches both installed modules before removing it.
+
+Use `feral --help`, `feral help COMMAND`, or `feral COMMAND --help` for command usage without requiring a project.
 
 #### Tracy
 
@@ -506,7 +524,7 @@ test with `FERAL_TEST_BROWSER=1 bundle exec rspec spec/browser_release_spec.rb`.
 
 ### Generated content
 
-Codegen creates `content/skills.rb` and `tools/generate_skills.rb` with explicit CMake inputs, outputs, host Ruby discovery and target dependencies. The starter Ruby DSL emits deterministic C++ headers in the build directory; authored content is preserved on repetition. Ruby DSL files are executable code and must be trusted.
+Codegen creates `content/skills.rb` and `tools/generate_skills.rb` with explicit CMake inputs, outputs, host Ruby discovery and target dependencies. The starter Ruby DSL emits deterministic C++ headers in the build directory; its compiler accepts named `--input PATH` and `--output PATH` options and `--help`. Authored content and existing compiler calling conventions are preserved on repetition. Ruby DSL files are executable code and must be trusted.
 
 Assets installs Manyfold and scaffolds a sample triangle mesh with an asset declaration. The generated CMake cooks the assets, links the typed index and embeds the bundle using an explicit producer dependency. Native embedding currently targets Linux/Android, not WASM. A game must integrate its asset pipeline with its Android entry point; generated Android integration remains unverified.
 

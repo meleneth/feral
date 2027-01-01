@@ -12,8 +12,16 @@ module Feral
         source_path = cmake_variable("CMAKE_CURRENT_SOURCE_DIR")
         ruby = cmake_variable("FERAL_HOST_RUBY")
         generator = "#{name}_generate"
+        legacy_command = "add_custom_command(OUTPUT \"#{output}\" COMMAND \"#{ruby}\" \"#{source_path}/#{script}\" \"#{source_path}/#{source}\" \"#{output}\" DEPENDS \"#{source_path}/#{script}\" \"#{source_path}/#{source}\" VERBATIM)"
+        native_command = "add_custom_command(OUTPUT \"#{output}\" COMMAND \"#{ruby}\" \"#{source_path}/#{script}\" --input \"#{source_path}/#{source}\" --output \"#{output}\" DEPENDS \"#{source_path}/#{script}\" \"#{source_path}/#{source}\" VERBATIM)"
+        # Do not change the calling convention of existing authored compilers.
+        legacy_args = CMake::AST.parse(legacy_command).commands.first.arguments.map(&:raw)
+        legacy = document.commands(:add_custom_command).any? { |c| c.arguments.map(&:raw) == legacy_args }
+        if legacy && !File.file?(File.join(@project.root, script))
+          raise Error, "missing legacy compiler #{script}; restore or migrate its CLI before changing build edges"
+        end
         commands = [
-          "add_custom_command(OUTPUT \"#{output}\" COMMAND \"#{ruby}\" \"#{source_path}/#{script}\" \"#{source_path}/#{source}\" \"#{output}\" DEPENDS \"#{source_path}/#{script}\" \"#{source_path}/#{source}\" VERBATIM)",
+          legacy ? legacy_command : native_command,
           "add_custom_target(#{generator} DEPENDS \"#{output}\")",
           "add_dependencies(#{target} #{generator})",
           "target_include_directories(#{target} PRIVATE \"#{cmake_variable("CMAKE_CURRENT_BINARY_DIR")}/generated\")"
@@ -92,6 +100,7 @@ module Feral
       <<~RUBY
         require "fileutils"
         require "tempfile"
+        require "optparse"
 
         class Catalog
           attr_reader :entries
@@ -108,8 +117,22 @@ module Feral
           end
         end
 
-        abort "usage: generator INPUT OUTPUT" unless ARGV.length == 2
-        input, output = ARGV
+        options = {}
+        parser = OptionParser.new do |p|
+          p.banner = "Usage: ruby tools/generate_#{name}.rb --input PATH --output PATH"
+          p.on("--input PATH", "Trusted Ruby catalog source") { |value| options[:input] = value }
+          p.on("--output PATH", "Generated C++ header") { |value| options[:output] = value }
+          p.on("-h", "--help", "Show this help") { puts p; exit 0 }
+        end
+        begin
+          parser.parse!(ARGV)
+          raise OptionParser::InvalidArgument, "unexpected positional arguments" unless ARGV.empty?
+          raise OptionParser::MissingArgument, "--input" unless options[:input]
+          raise OptionParser::MissingArgument, "--output" unless options[:output]
+        rescue OptionParser::ParseError => error
+          abort "\#{error.message}\\n\#{parser}"
+        end
+        input, output = options.values_at(:input, :output)
         catalog = Catalog.new
         catalog.instance_eval(File.read(input), input, 1)
         lines = ["#pragma once", "namespace generated::#{name} {"]

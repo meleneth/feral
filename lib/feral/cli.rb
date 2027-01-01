@@ -3,6 +3,56 @@ module Feral
     COMMANDS = %w[status configure build test run clean check coverage format format-check lint package cross-build release].freeze
     GENERATORS = %w[library dependency link catch2 use codegen assets quality docker ci].freeze
 
+    USAGE = {
+      "new" => ["NAME [--cpp|--ruby|--python|--vue] [--destination PATH]", "Create a native project."],
+      "init" => ["[--cpp|--ruby|--python|--vue] [--target NAME] [--dry-run]", "Adopt an existing project."],
+      "activate" => ["PROFILE", "Select the project's build profile."],
+      "status" => ["", "Report project and active profile."],
+      "configure" => ["", "Configure the native build."],
+      "build" => ["", "Build the native project."],
+      "test" => ["", "Build and run native tests."],
+      "run" => ["[--target NAME]", "Build and run the program."],
+      "clean" => ["", "Clean the active native build."],
+      "check" => ["", "Run installed checks and tests."],
+      "coverage" => ["", "Build and run native coverage reporting."],
+      "format" => ["", "Format first-party source files."],
+      "format-check" => ["", "Check first-party formatting."],
+      "lint" => ["", "Run native lint checks."],
+      "package" => ["", "Build a native Debian package."],
+      "cross-build" => ["", "Cross-build Windows AMD64."],
+      "release" => ["", "Collect release artifacts."],
+      "library" => ["NAME", "Create a native static library."],
+      "dependency" => ["OWNER/REPO@REVISION", "Declare a pinned native dependency."],
+      "link" => ["TARGET DEPENDENCY", "Link a native target to its dependency."],
+      "catch2" => ["", "Install Catch2 tests."],
+      "use" => ["RECIPE [--target NAME]", "Install a native capability or dependency recipe."],
+      "codegen" => ["NAME [--target NAME]", "Create a Ruby-to-C++ generation pipeline."],
+      "assets" => ["NAME [--target NAME]", "Create a Manyfold asset pipeline."],
+      "quality" => ["strict", "Install strict quality profiles."],
+      "docker" => ["[stages|audit|base-image STAGE IMAGE|user STAGE IDENTITY]", "Install or inspect/edit Docker tooling."],
+      "ci" => ["gitlab", "Install GitLab CI."],
+      "modules" => ["[--cpp|--ruby|--python|--vue]", "List available modules."],
+      "module" => ["info NAME | status [NAME] | doctor [NAME] [--target NAME]", "Explain or inspect native capabilities."],
+      "explain" => ["COMMAND", "Show the bare invocation for a lifecycle command."]
+    }.freeze
+
+    def self.help(parser, command, program, out)
+      if command
+        usage, description = USAGE.fetch(command) { raise Error, "unknown command #{command}; see --help" }
+        out.puts "Usage: #{program} #{command} #{usage}".rstrip
+        out.puts description
+      else
+        out.puts "Usage: #{program} COMMAND [OPTIONS]"
+        out.puts "Commands:"
+        USAGE.each { |name, (usage, description)| out.puts "  #{name} #{usage}".rstrip; out.puts "    #{description}" }
+      end
+      if program == "feral_bare"
+        out.puts "Bare mode: project-scoped commands require absolute --project PATH and --configuration NAME."
+        out.puts "new requires absolute --destination PATH; init and activate are unavailable."
+      end
+      out.puts parser
+    end
+
     def self.run(argv, program: $PROGRAM_NAME, cwd: Dir.pwd, env: ENV, out: $stdout, err: $stderr)
       args = argv.dup
       bare = File.basename(program) == "feral_bare"
@@ -12,21 +62,35 @@ module Feral
         return ProjectDashboard.new(context, out: out).run
       end
       command = args.shift
-      options = {}
+      help_command = nil
+      if %w[-h --help help].include?(command) || command.nil?
+        help_command = command == "help" ? args.shift : nil
+        raise Error, "usage: feral help [COMMAND]" unless args.empty?
+        command = nil
+        options = {help: true}
+      else
+        options = {}
+      end
       parser = OptionParser.new do |p|
+        p.banner = "Options (where accepted by the command):"
+        p.on("-h", "--help", "Show command help without discovering a project") { options[:help] = true }
         Project::LANGUAGES.each do |language|
-          p.on("--#{language}") do
+          p.on("--#{language}", "Select #{language} project language") do
             raise Error, "choose exactly one project language" if options[:language]
             options[:language] = language
           end
         end
-        p.on("--project PATH") { |v| options[:project] = v }
-        p.on("--configuration NAME") { |v| options[:configuration] = v }
-        p.on("--dry-run") { options[:dry_run] = true }
-        p.on("--target NAME") { |v| options[:target] = v }
-        p.on("--destination PATH") { |v| options[:destination] = v }
+        p.on("--project PATH", "Explicit project location") { |v| options[:project] = v }
+        p.on("--configuration NAME", "Build configuration/profile") { |v| options[:configuration] = v }
+        p.on("--dry-run", "Preview adoption without writing") { options[:dry_run] = true }
+        p.on("--target NAME", "Native target name") { |v| options[:target] = v }
+        p.on("--destination PATH", "Destination for a new project") { |v| options[:destination] = v }
       end
       parser.parse!(args)
+      if options.delete(:help)
+        help(parser, help_command || command, File.basename(program), out)
+        return 0
+      end
       if command == "module" && %w[status doctor].include?(args.first)
         operation = args.shift
         raise Error, "usage: module #{operation} [NAME] [--target TARGET]" unless args.length <= 1 &&

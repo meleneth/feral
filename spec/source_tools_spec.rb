@@ -16,6 +16,12 @@ RSpec.describe "C++ source capabilities" do
       expect(document.commands(:feral_coverage).map { |c| c.arguments.first.raw }).to eq(%w[demo demo_smoke simulation])
       expect(File.file?(File.join(root, ".clang-format"))).to be true
       expect(File.file?(File.join(root, ".clang-tidy"))).to be true
+      expect(File.exist?(File.join(root, "tools/feral_coverage.rb"))).to be false
+      expect(File.exist?(File.join(root, "tools/feral_source_tool.rb"))).to be false
+      %w[FeralCoverage FeralFormat FeralLint].each do |name|
+        source = File.binread(File.join(root, "cmake/#{name}.cmake"))
+        expect(source).not_to match(/feral_(coverage|source_tool)\.rb|find_program\([^)]*ruby/i)
+      end
       invocation = Feral::Invocation.new(project: project, configuration: "desktop-coverage", command: "coverage")
       expect(invocation.configure_options).to include("-DFERAL_COVERAGE=ON")
     end

@@ -6,7 +6,7 @@ Gem::Specification.new do |s|
   s.summary = "Convention-driven C++ project tooling"
   s.homepage = "https://github.com/meleneth/feral"
   s.required_ruby_version = "~> 4.0"
-  s.files = Dir["lib/**/*.rb", "exe/*", "README.md"]
+  s.files = Dir["lib/**/*.rb", "lib/feral/templates/cmake/*.cmake", "exe/*", "README.md"]
   s.bindir = "exe"
   s.executables = %w[feral feral_bare]
   s.add_dependency "tomlrb", "~> 2.0"

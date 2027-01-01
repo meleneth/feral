@@ -24,9 +24,29 @@ RSpec.describe "Generated content" do
     expect(doc.commands(:add_dependencies).first.arguments.map(&:raw)).to eq(%w[demo skills_generate])
     output = File.join(@root, "generated/skills.hpp")
     stdout, stderr, status = Open3.capture3(RbConfig.ruby, File.join(@root, "tools/generate_skills.rb"),
-      File.join(@root, "content/skills.rb"), output)
+      "--input", File.join(@root, "content/skills.rb"), "--output", output)
     expect(status.success?).to be(true), stdout + stderr
     expect(File.read(output)).to include("inline constexpr int fire = 42;")
+    expect(doc.commands(:add_custom_command).first.arguments.map(&:raw)).to include("--input", "--output")
+    help, status = Open3.capture2e(RbConfig.ruby, File.join(@root, "tools/generate_skills.rb"), "--help")
+    expect(status.success?).to be true
+    expect(help).to include("--input PATH", "--output PATH")
+    _, status = Open3.capture2e(RbConfig.ruby, File.join(@root, "tools/generate_skills.rb"), "--input", File.join(@root, "content/skills.rb"))
+    expect(status.success?).to be false
+  end
+
+  it "preserves the existing calling convention of authored legacy compilers" do
+    @editor.codegen("skills")
+    cmake = File.join(@root, "CMakeLists.txt")
+    script = File.join(@root, "tools/generate_skills.rb")
+    File.binwrite(cmake, File.binread(cmake).sub(" --input ", " ").sub(" --output ", " "))
+    source = "# Authored legacy compiler\n"
+    File.binwrite(script, source)
+    Feral::GitRepository.new(@root).commit("Legacy authoring contract", paths: ["CMakeLists.txt", "tools/generate_skills.rb"])
+    before = File.binread(cmake)
+    @editor.codegen("skills")
+    expect(File.binread(cmake)).to eq(before)
+    expect(File.binread(script)).to eq(source)
   end
 
   it "generates a Manyfold asset library and explicit embed producer idempotently" do

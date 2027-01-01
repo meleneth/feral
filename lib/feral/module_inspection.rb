@@ -9,9 +9,9 @@ module Feral
       "vulkan"=>%w[cmake/FeralVulkan.cmake],
       "deb"=>%w[cmake/FeralDeb.cmake packaging/debian/metadata.cmake packaging/debian/README.md packaging/debian/validate.cmake],
       "quality"=>%w[cmake/FeralQuality.cmake .clang-tidy],
-      "coverage"=>%w[cmake/FeralCoverage.cmake tools/feral_coverage.rb],
-      "clang-format"=>%w[cmake/FeralFormat.cmake .clang-format tools/feral_source_tool.rb],
-      "clang-tidy"=>%w[cmake/FeralLint.cmake .clang-tidy tools/feral_source_tool.rb],
+      "coverage"=>%w[cmake/FeralCoverage.cmake],
+      "clang-format"=>%w[cmake/FeralFormat.cmake .clang-format],
+      "clang-tidy"=>%w[cmake/FeralLint.cmake .clang-tidy],
       "tracy"=>%w[cmake/FeralTracy.cmake include/feral/profile.hpp],
       "docker"=>%w[Dockerfile .dockerignore],
       "gitlab"=>%w[.gitlab-ci.yml]
@@ -162,6 +162,14 @@ module Feral
         return result(entry, "incomplete", "missing module include") if includes.empty?
         return result(entry, "conflicting", "ambiguous module include") unless includes.length == 1 && @document.nodes.include?(includes.first)
         CMake::AST.parse_file(File.join(@project.root, module_file))
+        if SourceTools::NATIVE_MODULES.key?(entry.name)
+          legacy = entry.name == "coverage" ? "tools/feral_coverage.rb" : "tools/feral_source_tool.rb"
+          old = File.join(@project.root, legacy)
+          source = File.binread(File.join(@project.root, module_file))
+          if File.exist?(old) || File.symlink?(old) || source.include?(File.basename(legacy))
+            return result(entry, "outdated", "legacy source helper; run feral use #{entry.name}")
+          end
+        end
       end
       if entry.name == "browser"
         return result(entry, "incomplete", "missing browser profiles") unless (%w[browser browser-release] - @project.configurations).empty?

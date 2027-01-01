@@ -27,7 +27,7 @@ module Feral
         "## Installed capabilities\n\n#{START}\n#{FINISH}\n"
     end
 
-    def self.add(original, key, description)
+    def self.add(original, key, description, previous: nil)
       raise Error, "invalid documentation entry" if key.match?(/[\r\n<>]/) || description.match?(/[\r\n]/)
       # Encode keys so arbitrary target spellings cannot terminate HTML comments.
       marker = "<!-- feral:entry:#{key.unpack1('H*')} -->"
@@ -42,6 +42,10 @@ module Feral
       section = original[original.index(START)...original.index(FINISH)]
       if section.include?(marker)
         return original if section.include?(entry)
+        previous_entry = "#{marker}\n- #{previous}\n" if previous
+        if previous_entry && section.scan(previous_entry).length == 1
+          return original.sub(previous_entry) { entry }
+        end
         raise Error, "conflicting README entry for #{key}"
       end
       original.sub(FINISH) { entry + FINISH }

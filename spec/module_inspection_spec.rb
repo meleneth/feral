@@ -9,11 +9,11 @@ RSpec.describe Feral::ModuleInspection do
       expect(described_class.new(project).inspect(entry).state).to eq("available")
       Feral::ProjectEditor.new(project).use("coverage")
       expect(described_class.new(project).inspect(entry).state).to eq("installed")
-      File.delete(File.join(root, "tools/feral_coverage.rb"))
+      File.delete(File.join(root, "cmake/FeralCoverage.cmake"))
       out = StringIO.new
       expect(Feral::CLI.run(%w[module doctor coverage], cwd: root, env: {}, out: out)).to eq(1)
-      expect(out.string).to include("incomplete", "tools/feral_coverage.rb")
-      expect(File.exist?(File.join(root, "tools/feral_coverage.rb"))).to be false
+      expect(out.string).to include("incomplete", "cmake/FeralCoverage.cmake")
+      expect(File.exist?(File.join(root, "cmake/FeralCoverage.cmake"))).to be false
     end
   end
 
