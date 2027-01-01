@@ -1,3 +1,5 @@
+require_relative "dependency_versions"
+
 module Feral
   module Documentation
     START = "<!-- feral:capabilities:start -->"
@@ -5,7 +7,7 @@ module Feral
 
     def self.bootstrap(name, language)
       requirements = {
-        "cpp" => "CMake 3.24+, C++20 compiler, Git.",
+        "cpp" => "CMake #{DependencyVersions::CMAKE_MINIMUM}+, C++20 compiler, Git.",
         "ruby" => "Ruby 4, Bundler, Git. RSpec, SimpleCov and RuboCop are included.",
         "python" => "Python 3.11+, uv, Git. pytest, coverage, Ruff and mypy are included.",
         "vue" => "Node.js, pnpm, Git. Vue, Vite, TypeScript, Vitest, ESLint and Prettier are included."

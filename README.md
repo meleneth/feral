@@ -19,7 +19,7 @@ The installer places `feral` and `feral_bare` in `~/.local/bin` by default. Make
 
 ## Usage
 
-Create and run a C++ project (requires CMake 3.24+ and a C++20 compiler):
+Create and run a C++ project (requires CMake 3.31.6+ and a C++20 compiler):
 
 ```sh
 feral new example --cpp
@@ -204,7 +204,7 @@ See [Debian packaging details](#debian-packaging).
 
 | Capability | C++ | Ruby | Python | Vue |
 |---|---|---|---|---|
-| Native tooling | CMake 3.24+, C++20 | Ruby 4, Bundler | Python 3.11+, uv | Node.js, pnpm, Vite |
+| Native tooling | CMake 3.31.6+, C++20 | Ruby 4, Bundler | Python 3.11+, uv | Node.js, pnpm, Vite |
 | Build | CMake | Bundler dependency check | uv build | Vite + vue-tsc |
 | Test | CTest / optional Catch2 | RSpec | pytest | Vitest |
 | Coverage | Optional gcovr | SimpleCov | pytest-cov | V8 coverage |
@@ -256,7 +256,7 @@ feral module doctor tracy --target simulation
 | coverage | Project | Native GCC/gcovr coverage |
 | clang-format | Project | Formatting and format verification |
 | clang-tidy | Project | Compilation-database-based linting |
-| catch2 | Project | Catch2 3.5.2 and CTest integration |
+| catch2 | Project | Catch2 3.16.1 and CTest integration |
 | tracy | Target | Opt-in performance profiling |
 | vulkan | Target | Native Vulkan 1.2 SDK, offline shaders and Debian build dependencies |
 | manyfold | Project | Offline asset cooking and embedding |
@@ -279,7 +279,9 @@ feral module doctor tracy --target simulation
 | sdl_ttf | SDL3_ttf::SDL3_ttf |
 | ozz | ozz_animation |
 
-Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed, and the prerequisite gets its own commit. New SDL3 recipe installations prefer an installed SDL3 CMake package (3.2.6 or newer) and fall back to a pinned static SDL build. SDL_ttf builds statically with vendored FreeType. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
+Target-scoped recipes default to the primary executable. SDL_ttf installs SDL3 first if needed, and the prerequisite gets its own commit. Both SDL recipes prefer compatible installed CMake packages (SDL3 3.2.6+, SDL3_ttf 3.2.2+; on Debian, install `libsdl3-dev` and `libsdl3-ttf-dev`). AUTO falls back to pinned sources (SDL 3.4.22 and SDL_ttf 3.2.2 with vendored FreeType) when necessary. SOURCE forces source acquisition; SYSTEM fails rather than fetching missing or incompatible packages. Configure with `-DFERAL_DEPENDENCIES=SYSTEM` or `SOURCE` to override AUTO. SDL_ttf is never taken from a system package when the SDL3 provider is source-built. CMake prints the chosen provider. Ozz can be installed independently, but prefer Manyfold's own Ozz integration when using its animation runtime to avoid duplicate checkouts.
+
+Recipe release pins are centralized in `lib/feral/dependency_versions.rb`. Feral maintenance CI audits the latest stable upstream releases; generation itself never consults a moving release endpoint. Run `feral dependency audit` anywhere to check for stale pins or failed lookups. Run `feral dependency upgrade` from a clean C++ project to migrate installed recipes from recognized generated revisions, retaining target bindings and rejecting conflicts. Each migration commits separately. Authored arbitrary dependency pins are not changed.
 
 For dependencies without a recipe, use `feral dependency OWNER/REPO@REVISION` followed by `feral link TARGET DEPENDENCY`. Prefer immutable commit pins when reproducibility matters.
 
@@ -387,7 +389,7 @@ feral activate desktop-tracy
 feral run
 ```
 
-Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_FRAME() and FERAL_PLOT(name, value). The module pins Tracy v0.13.1, enables on-demand localhost-only profiling, disables broadcast and system tracing, and defaults to no client dependency in ordinary fresh builds. Browser profiling is unsupported. Install and attach a matching Tracy GUI separately.
+Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_FRAME() and FERAL_PLOT(name, value). The module pins Tracy v0.15.1, enables on-demand localhost-only profiling, disables broadcast and system tracing, and defaults to no client dependency in ordinary fresh builds. Browser profiling is unsupported. Install and attach a matching Tracy GUI separately.
 
 ### Adopt an existing project
 
@@ -411,7 +413,7 @@ still be necessary on the first build.
 
 | Platform | Native tools | Standalone entry point |
 |---|---|---|
-| Linux C++20/23 | GCC/Clang, CMake 3.24+, CTest; Ninja optional | `cmake -S . -B build/native && cmake --build build/native` |
+| Linux C++20/23 | GCC/Clang, CMake 3.31.6+, CTest; Ninja optional | `cmake -S . -B build/native && cmake --build build/native` |
 | Windows AMD64 from Linux | Docker, Debian Trixie, POSIX MinGW-w64 | `bash tools/cross-build-windows-amd64.sh` |
 | Android arm64 / x86-64 | Docker, JDK 21, Gradle, Android SDK 35, NDK 28.2, SDL3 | `bash android/build-in-docker.sh` |
 | Browser | Activated Emscripten SDK, CMake, Python 3 for serving | `bash tools/build-browser.sh Release` |
@@ -601,6 +603,8 @@ Commands are prefixed with feral unless otherwise noted.
 | use NAME [--target TARGET] | Install a module or recipe |
 | library NAME | Generate a static C++ library |
 | dependency OWNER/REPO@REVISION | Add a FetchContent dependency |
+| dependency audit | Validate catalog pins against latest upstream stable releases |
+| dependency upgrade | Upgrade recognized installed native recipes |
 | link TARGET DEPENDENCY | Link a target privately |
 | codegen NAME [--target TARGET] | Create a Ruby generation pipeline |
 | assets NAME [--target TARGET] | Create a Manyfold asset pipeline |

@@ -43,8 +43,8 @@ module Feral
       Entry.new(name: "quality", kind: "module", scope: "project", summary: "Strict compiler diagnostics and sanitizer profiles", usage: "feral activate desktop-asan; feral test") { |editor, _| editor.quality },
       Entry.new(name: "docker", kind: "module", scope: "project", summary: "Language-aware Debian build container", usage: "docker build -t project .", languages: %w[cpp ruby python vue]) { |editor, _| editor.docker },
       Entry.new(name: "gitlab", kind: "module", scope: "project", summary: "GitLab build and test matrix", usage: "Use the generated .gitlab-ci.yml", requires: ["quality"]) { |editor, _| editor.ci },
-      Entry.new(name: "catch2", kind: "module", scope: "project", summary: "Catch2 testing and CTest integration", usage: "feral test") { |editor, _| editor.catch2 },
-      Entry.new(name: "tracy", kind: "module", scope: "target", summary: "Opt-in native performance profiling", usage: "feral activate desktop-tracy; feral run") { |editor, target| editor.tracy(target: target) },
+      Entry.new(name: "catch2", kind: "module", scope: "project", summary: "Catch2 #{DependencyVersions.fetch("catch2").tag} and CTest integration", usage: "feral test") { |editor, _| editor.catch2 },
+      Entry.new(name: "tracy", kind: "module", scope: "target", summary: "Opt-in Tracy #{DependencyVersions.fetch("tracy").tag} profiling", usage: "feral activate desktop-tracy; feral run") { |editor, target| editor.tracy(target: target) },
       Entry.new(name: "coverage", kind: "module", scope: "project", summary: "GCC/gcovr native coverage reports", usage: "feral coverage") { |editor, _| editor.install_source_tool("coverage") },
       Entry.new(name: "clang-format", kind: "module", scope: "project", summary: "First-party source formatting", usage: "feral format; feral format-check") { |editor, _| editor.install_source_tool("clang-format") },
       Entry.new(name: "clang-tidy", kind: "module", scope: "project", summary: "Compilation-database-based linting", usage: "feral lint") { |editor, _| editor.install_source_tool("clang-tidy") }

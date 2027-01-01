@@ -28,7 +28,7 @@ RSpec.describe Feral::ModuleInspection do
       expect(described_class.new(project).inspect(entry, target: "simulation").state).to eq("installed")
       expect(described_class.new(project).inspect(entry).state).to eq("prerequisite")
       path = File.join(root, "CMakeLists.txt")
-      File.write(path, File.read(path).sub("v3.15.0", "v3.14.0"))
+      File.write(path, File.read(path).sub("v4.0.0", "v3.15.0"))
       expect(described_class.new(project).inspect(entry, target: "simulation").state).to eq("outdated")
     end
   end

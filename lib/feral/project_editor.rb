@@ -77,7 +77,8 @@ module Feral
       consumer = target || @project.primary_target
       key = recipe.target ? "use:#{name}:#{consumer}" : "use:#{name}"
       detail = recipe.target ? "Recipe `#{name}` (`#{recipe.revision}`) links `#{recipe.target}` to `#{consumer}`." : "Recipe `#{name}` (`#{recipe.revision}`) provides build-time functions."
-      edit(key, "Install #{name} recipe", detail) do |document|
+      previous = recipe.previous_revision && detail.sub("(`#{recipe.revision}`)", "(`#{recipe.previous_revision}`)")
+      edit(key, "Install #{name} recipe", detail, previous_description: previous) do |document|
         recipe.apply(document)
         if recipe.target
           document.target(target || @project.primary_target).links.add(ARG.word(recipe.target))
@@ -91,24 +92,78 @@ module Feral
       recipe = Recipes.fetch(name)
       recipe.requires.each { |dependency| install_recipe(dependency) }
       # A directly used recipe already has its own installation documentation.
-      path = File.join(@project.root, "README.md")
       document = CMake::AST.parse_file(@path)
       present = document.commands(:FetchContent_Declare).any? { |c| c.arguments.first&.raw == "feral_#{name}" }
       if present
-        recipe.apply(document) # verify the existing declaration, without edits
-        return
+        before = document.to_source
+        recipe.apply(document) # Verify or recognize an exact legacy recipe.
+        return if document.to_source == before
       end
-      edit("use:#{name}", "Install #{name} prerequisite",
-           "Recipe `#{name}` (`#{recipe.revision}`) provides #{recipe.target ? "`#{recipe.target}`" : "build-time functions"}.") do |doc|
+      detail = "Recipe `#{name}` (`#{recipe.revision}`) provides #{recipe.target ? "`#{recipe.target}`" : "build-time functions"}."
+      previous = recipe.previous_revision && detail.sub("(`#{recipe.revision}`)", "(`#{recipe.previous_revision}`)")
+      edit("use:#{name}", "Install #{name} prerequisite", detail, previous_description: previous) do |doc|
         recipe.apply(doc)
       end
     end
 
+    # Upgrade capabilities already present, without creating new bindings.
+    # Each use/recipe edit remains an independent transaction and fails closed
+    # on customized source rather than guessing how to rewrite it.
+    def upgrade_dependencies
+      GitRepository.new(@project.root).assert_clean!
+      results = []
+      document = CMake::AST.parse_file(@path)
+      minimums = document.commands(:cmake_minimum_required)
+      if minimums.one? && document.nodes.include?(minimums.first) &&
+         minimums.first.arguments.map(&:raw) == %w[VERSION 3.24]
+        version = DependencyVersions::CMAKE_MINIMUM
+        edit("native-cmake-baseline", "Update native CMake baseline", "Native CMake #{version} or newer.") do |doc|
+          doc.replace(doc.commands(:cmake_minimum_required).first, "cmake_minimum_required(VERSION #{version})")
+        end
+        results << "cmake: #{version}"
+      end
+      Recipes::CATALOG.each do |name, recipe|
+        document = CMake::AST.parse_file(@path)
+        next unless document.commands(:FetchContent_Declare).any? { |command| command.arguments.first&.raw == "feral_#{name}" }
+        targets = document.nodes.grep(CMake::AST::Command).filter_map do |command|
+          next unless recipe.target && command.name.casecmp?("target_link_libraries")
+          args = command.arguments.map(&:raw)
+          args.first if args.drop(1).include?(recipe.target)
+        end.uniq
+        if targets.empty?
+          install_recipe(name)
+        else
+          targets.each { |target| use_recipe(name, target: target) }
+        end
+        results << "#{name}: #{recipe.revision}"
+      end
+      document = CMake::AST.parse_file(@path)
+      if document.commands(:FetchContent_Declare).any? { |command| command.arguments.first&.raw == "catch2" }
+        catch2
+        results << "catch2: #{DependencyVersions.fetch("catch2").tag}"
+      end
+      tracy_targets = document.nodes.grep(CMake::AST::Command).filter_map do |command|
+        command.arguments.first&.raw if command.name.casecmp?("feral_tracy")
+      end.uniq
+      tracy_targets.each { |target| tracy(target: target) }
+      results << "tracy: #{DependencyVersions.fetch("tracy").tag}" unless tracy_targets.empty?
+      results
+    end
+
     def catch2
-      edit("catch2", "Install Catch2 testing", "Catch2 v3.5.2; run `feral test` or CTest. Tests live in `tests/`.") do |document|
-        add_dependency(document, "catch2", "catchorg", "Catch2", "v3.5.2")
+      release = DependencyVersions.fetch("catch2")
+      detail = "Catch2 #{release.tag}; run `feral test` or CTest. Tests live in `tests/`."
+      previous = detail.sub(release.tag, release.previous_tag)
+      edit("catch2", "Install Catch2 testing", detail, previous_description: previous) do |document|
         target = "#{@project.name}_smoke"
+        already_linked = document.commands(:target_link_libraries).any? do |command|
+          args = command.arguments.map(&:raw)
+          args.first == target && args.include?("Catch2::Catch2WithMain")
+        end
+        owner, repo = release.repo.split("/")
+        add_dependency(document, "catch2", owner, repo, release.tag, previous_revision: release.previous_tag)
         document.target(target).links.add(ARG.word("Catch2::Catch2WithMain"))
+        next if already_linked # Preserve authored tests when upgrading an installed capability.
         path = File.join(@project.root, "tests/smoke.cpp")
         old = File.binread(path)
         stub = "int main() { return 0; }\n"
@@ -127,15 +182,17 @@ module Feral
       raise Error, "invalid target name" unless /\A[A-Za-z][A-Za-z0-9_]*\z/.match?(name)
     end
 
-    def add_dependency(document, name, owner, repo, revision)
+    def add_dependency(document, name, owner, repo, revision, previous_revision: nil)
       url = "https://github.com/#{owner}/#{repo}.git"
       expected = [name, "GIT_REPOSITORY", ARG.literal(url).to_source, "GIT_TAG", ARG.literal(revision).to_source]
       matches = document.commands(:FetchContent_Declare).select { |c| c.arguments.first&.raw&.casecmp?(name) }
       if matches.any?
-        unless matches.length == 1 && matches.first.arguments.map(&:raw) == expected
-          raise Error, "conflicting dependency declaration for #{name}"
-        end
         declaration = matches.first
+        legacy = previous_revision && expected[0...-1] + [ARG.literal(previous_revision).to_source]
+        actual = declaration.arguments.map(&:raw)
+        unless matches.one? && (actual == expected || actual == legacy)
+          raise Error, "conflicting dependency declaration for #{name}: expected #{expected.join(' ')}, found #{actual.join(' ')}"
+        end
         populations = document.commands(:FetchContent_MakeAvailable).select do |command|
           command.arguments.any? { |arg| arg.raw.casecmp?(name) }
         end
@@ -147,6 +204,7 @@ module Feral
         if document.nodes.index(population) < document.nodes.index(declaration)
           document.move_after(population, declaration)
         end
+        document.replace(declaration, "FetchContent_Declare(#{expected.join(' ')})") if actual == legacy
         return
       end
       # Dependency declarations must precede all generated target declarations.
@@ -173,6 +231,10 @@ module Feral
         path = File.join(@project.root, "README.md")
         original = File.file?(path) ? File.binread(path) : Documentation.bootstrap(@project.name, @project.language)
         updated = Documentation.add(original, key, description, previous: previous_description)
+        if key == "native-cmake-baseline"
+          updated = updated.sub("## Development\n\nCMake 3.24+, C++20 compiler, Git.",
+                                "## Development\n\nCMake #{DependencyVersions::CMAKE_MINIMUM}+, C++20 compiler, Git.")
+        end
         if File.file?(path)
           atomic_write(path, updated) unless File.binread(path) == updated
         else

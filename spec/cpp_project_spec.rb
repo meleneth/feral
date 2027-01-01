@@ -50,7 +50,7 @@ RSpec.describe Feral::CppProject do
       executable :app, sources: ["src/main.cpp"], links: ["sml::sml"]
     end
     cmake = files.fetch("CMakeLists.txt")
-    expect(cmake).to include("v1.1.11", "v3.8.1", "sml::sml")
+    expect(cmake).to include("v1.2.0", "v3.16.1", "sml::sml")
     expect(cmake.index("FetchContent_MakeAvailable")).to be < cmake.index("add_executable")
   end
 

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "dependency_versions"
+
 module Feral
   # Android is a native Gradle/NDK project. Feral owns scaffolding and dispatch,
   # not the build. Existing projects can adopt the same script contract.
@@ -8,10 +10,10 @@ module Feral
     REQUIRED = [DRIVER, "android/build-apk.sh", "android/Dockerfile",
                 "android/settings.gradle", "android/build.gradle", "android/app/build.gradle",
                 "android/app/src/main/AndroidManifest.xml"].freeze
-    SDL = "release-3.4.22"
+    SDL = DependencyVersions.fetch("sdl3").tag
     NDK = "28.2.13676358"
     SDK = 35
-    CMAKE = "3.31.6"
+    CMAKE = DependencyVersions::CMAKE_MINIMUM
     AGP = "8.7.3"
 
     def self.regular?(root, path)
@@ -113,8 +115,8 @@ module Feral
               </application>
           </manifest>
         XML
-        "android/native/CMakeLists.txt" => <<~'CMAKE',
-          cmake_minimum_required(VERSION 3.24)
+        "android/native/CMakeLists.txt" => <<~CMAKE,
+          cmake_minimum_required(VERSION #{CMAKE})
           project(android_app LANGUAGES C CXX)
           set(CMAKE_CXX_STANDARD 20)
           set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -7,3 +7,9 @@ spec:
     - bundle install
     - bundle exec rake
     - gem build feral.gemspec
+
+# Run in Feral maintenance CI (including scheduled pipelines), never in generated builds.
+dependency-audit:
+  stage: test
+  script:
+    - ruby -Ilib -rferal/dependency_audit -e 'results = Feral::DependencyAudit.new.run; results.each { |result| puts result.to_h }; exit(Feral::DependencyAudit.failed?(results) ? 1 : 0)'

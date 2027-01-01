@@ -22,7 +22,7 @@ module Feral
       "cross-build" => ["", "Cross-build Windows AMD64."],
       "release" => ["", "Collect release artifacts."],
       "library" => ["NAME", "Create a native static library."],
-      "dependency" => ["OWNER/REPO@REVISION", "Declare a pinned native dependency."],
+      "dependency" => ["OWNER/REPO@REVISION | audit | upgrade", "Declare a pinned native dependency, audit releases, or upgrade installed recipes."],
       "link" => ["TARGET DEPENDENCY", "Link a native target to its dependency."],
       "catch2" => ["", "Install Catch2 tests."],
       "use" => ["RECIPE [--target NAME]", "Install a native capability or dependency recipe."],
@@ -120,6 +120,18 @@ module Feral
         end
         return 0
       end
+      if command == "dependency" && args == ["audit"]
+        raise Error, "usage: feral dependency audit (no project options)" unless options.empty?
+        require_relative "dependency_audit"
+        results = DependencyAudit.new.run
+        results.each do |result|
+          fields = ["#{result.name}: #{result.state}", "pin #{result.pin}"]
+          fields << "latest #{result.latest}" if result.latest
+          fields << result.detail if result.detail
+          out.puts fields.join(" | ")
+        end
+        return DependencyAudit.failed?(results) ? 1 : 0
+      end
       if command == "init"
         require_relative "adoption"
         raise Error, "init is unavailable in bare mode" if bare
@@ -214,8 +226,13 @@ module Feral
           raise Error, "usage: library NAME" unless args.length == 1
           editor.library(args.first)
         when "dependency"
-          raise Error, "usage: dependency OWNER/REPO@REVISION" unless args.length == 1
-          editor.dependency(args.first)
+          raise Error, "usage: dependency OWNER/REPO@REVISION | audit | upgrade" unless args.length == 1
+          if args.first == "upgrade"
+            results = editor.upgrade_dependencies
+            out.puts(results.empty? ? "No installed native dependency recipes to upgrade." : results)
+          else
+            editor.dependency(args.first)
+          end
         when "link"
           raise Error, "usage: link TARGET DEPENDENCY" unless args.length == 2
           editor.link(*args)

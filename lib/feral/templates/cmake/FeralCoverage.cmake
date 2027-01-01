@@ -1,7 +1,7 @@
 # Native coverage target. The only script-mode entry is an internal counter
 # reset, using this same module; no standalone project helper is required.
 if(CMAKE_SCRIPT_MODE_FILE)
-  cmake_minimum_required(VERSION 3.24)
+  cmake_minimum_required(VERSION 3.31.6)
   if(NOT DEFINED FERAL_COVERAGE_RESET_BUILD OR NOT IS_DIRECTORY "${FERAL_COVERAGE_RESET_BUILD}")
     message(FATAL_ERROR "Counter reset is internal to the coverage target")
   endif()

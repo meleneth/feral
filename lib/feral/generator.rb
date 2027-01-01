@@ -1,3 +1,5 @@
+require_relative "dependency_versions"
+
 module Feral
   class Generator
     def create(name, destination, language: "cpp")
@@ -18,7 +20,7 @@ module Feral
         write(root, "src/main.cpp", "#include <iostream>\nint main() { std::cout << \"Hello from #{name}!\\n\"; }\n")
         write(root, "tests/smoke.cpp", "int main() { return 0; }\n")
         document = CMake::AST::Document.new
-        document.append_command(:cmake_minimum_required, "VERSION", "3.24")
+        document.append_command(:cmake_minimum_required, "VERSION", DependencyVersions::CMAKE_MINIMUM)
         document.append_command(:project, name, "LANGUAGES", "CXX")
         document.append_command(:set, "CMAKE_CXX_STANDARD", "20")
         document.append_command(:set, "CMAKE_CXX_STANDARD_REQUIRED", "ON")

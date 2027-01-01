@@ -187,6 +187,10 @@ module Feral
         end
       end
       if entry.name == "tracy"
+        release = DependencyVersions.fetch("tracy")
+        source = File.binread(File.join(@project.root, "cmake/FeralTracy.cmake"))
+        pin = source[/GIT_TAG\s+(v[0-9.]+)/, 1]
+        return result(entry, "outdated", "pin #{pin || '(missing)'}; catalog #{release.tag}") unless pin == release.tag
         bindings = commands(:feral_tracy, target)
         return result(entry, recorded?(key) ? "incomplete" : "prerequisite", "missing binding for #{target}") if bindings.empty?
         return result(entry, "conflicting", "ambiguous Tracy binding") unless bindings.length == 1 && @document.nodes.include?(bindings.first)
@@ -220,11 +224,13 @@ module Feral
       return result(entry, "conflicting", "ambiguous Catch2 declaration") unless declarations.length == 1 && @document.nodes.include?(declarations.first)
       args = declarations.first.arguments.map(&:raw)
       return result(entry, "conflicting", "unexpected Catch2 repository") unless args.include?('"https://github.com/catchorg/Catch2.git"')
-      return result(entry, "outdated", "expected v3.5.2") unless args.include?('"v3.5.2"')
+      expected = DependencyVersions.fetch("catch2").tag
+      actual = args[args.index("GIT_TAG").to_i + 1] if args.include?("GIT_TAG")
+      return result(entry, "outdated", "pin #{actual || '(missing)'}; catalog #{expected}") unless actual == CMake::AST::Argument.literal(expected).to_source
       return result(entry, "incomplete", "missing test integration") unless file?("tests/smoke.cpp") &&
         linked?("#{@project.name}_smoke", "Catch2::Catch2WithMain") && commands(:FetchContent_MakeAvailable, "catch2").length == 1
       return result(entry, "incomplete", "missing README entry") unless recorded?("catch2")
-      result(entry, "installed", "v3.5.2")
+      result(entry, "installed", expected)
     end
   end
 end

@@ -3,6 +3,7 @@
 require "cmake/ast"
 require "dast"
 require_relative "dependency"
+require_relative "dependency_versions"
 
 module Feral
   # Pure source generation. Consumers own filesystem and Git transactions.
@@ -48,23 +49,26 @@ module Feral
     def dependency(name)
       key = name.to_s
       raise ArgumentError, "duplicate dependency: #{key}" if @dependencies.key?(key)
-      @dependencies[key] = {
-        "manyfold" => Dependency.new(package: "Manyfold", minimum: "0.1.0",
-                                     commands: %w[manyfold_add_library manyfold_embed manyfold_require_ozz],
-                                     repo: "meleneth/manyfold", pin: "c1ead808f74c7180ff69e959b85bfe284a98d231",
-                                     options: {MANYFOLD_BUILD_TESTS: "OFF"}, debian: "manyfold-dev"),
-        "tracy" => Dependency.new(package: "Tracy", minimum: "0.13.1", target: "Tracy::TracyClient",
-                                  repo: "wolfpld/tracy", pin: "v0.13.1", debian: "libtracy-dev",
-                                  options: {TRACY_ENABLE: "ON", TRACY_ON_DEMAND: "ON"}),
-        "ozz" => Dependency.new(package: "ozz", minimum: "0.16.0", target: "ozz_animation",
-                                repo: "guillaumeblanc/ozz-animation", pin: "0.16.0", debian: "libozz-animation-dev",
-                                options: %w[tools samples tests howtos fbx gltf data postfix].to_h { |opt| ["ozz_build_#{opt}", "OFF"] }),
-        "sml" => Dependency.new(package: "sml", minimum: "1.1.11", target: "sml::sml",
-                                repo: "boost-ext/sml", pin: "v1.1.11", headers: "include", debian: "libboost-sml-dev"),
-        "catch2" => Dependency.new(package: "Catch2", minimum: "3.7.1", target: "Catch2::Catch2WithMain",
-                                   repo: "catchorg/Catch2", pin: "v3.8.1", options: {CATCH_BUILD_TESTING: "OFF"},
-                                   debian: "libcatch2-dev")
-      }.fetch(key) { raise ArgumentError, "unknown dependency: #{key}" }
+      raise ArgumentError, "unknown dependency: #{key}" unless %w[manyfold tracy ozz sml catch2].include?(key)
+      release = DependencyVersions.fetch(key)
+      common = {repo: release.repo, pin: release.tag, minimum: release.minimum}
+      @dependencies[key] = case key
+      when "manyfold"
+        Dependency.new(**common, package: "Manyfold",
+          commands: %w[manyfold_add_library manyfold_embed manyfold_require_ozz],
+          options: {MANYFOLD_BUILD_TESTS: "OFF"}, debian: "manyfold-dev")
+      when "tracy"
+        Dependency.new(**common, package: "Tracy", target: "Tracy::TracyClient",
+          debian: "libtracy-dev", options: {TRACY_ENABLE: "ON", TRACY_ON_DEMAND: "ON"})
+      when "ozz"
+        Dependency.new(**common, package: "ozz", target: "ozz_animation", debian: "libozz-animation-dev",
+          options: %w[tools samples tests howtos fbx gltf data postfix].to_h { |opt| ["ozz_build_#{opt}", "OFF"] })
+      when "sml"
+        Dependency.new(**common, package: "sml", target: "sml::sml", headers: "include", debian: "libboost-sml-dev")
+      when "catch2"
+        Dependency.new(**common, package: "Catch2", target: "Catch2::Catch2WithMain",
+          options: {CATCH_BUILD_TESTING: "OFF"}, debian: "libcatch2-dev")
+      end
       self
     end
 
@@ -88,7 +92,7 @@ module Feral
     def files
       validate!
       doc = CMake::AST::Document.new
-      doc.append_command(:cmake_minimum_required, "VERSION", "3.24")
+      doc.append_command(:cmake_minimum_required, "VERSION", DependencyVersions::CMAKE_MINIMUM)
       doc.append_command(:project, @name, "LANGUAGES", "CXX")
       doc.append_command(:set, "CMAKE_CXX_STANDARD", "20")
       doc.append_command(:set, "CMAKE_CXX_STANDARD_REQUIRED", "ON")
