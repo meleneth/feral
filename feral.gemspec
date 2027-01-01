@@ -11,7 +11,13 @@ Gem::Specification.new do |s|
   s.executables = %w[feral feral_bare]
   s.add_dependency "tomlrb", "~> 2.0"
   s.add_dependency "tty-prompt", "~> 0.23"
-  s.add_dependency "cmake-ast", "= 0.1.0"
-  s.add_dependency "dast", "= 0.1.0"
-  s.add_dependency "gast", "~> 0.1.0"
+  # Git-only prerequisite names and their runtime requirements are declared
+  # together. Gemfile owns the corresponding immutable source revisions.
+  git_dependencies = {
+    "cmake-ast" => "= 0.1.0",
+    "dast" => "= 0.1.0",
+    "gast" => "~> 0.1.0"
+  }
+  git_dependencies.each { |name, requirement| s.add_dependency name, requirement }
+  s.metadata["feral_git_dependencies"] = git_dependencies.keys.join(",")
 end
