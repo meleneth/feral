@@ -264,10 +264,11 @@ module Feral
     end
 
     def git_summary
-      branch, status = Open3.capture2e("git", "-C", @project.root, "rev-parse", "--abbrev-ref", "HEAD")
-      return ["Git: unavailable"] unless status.success?
-      changes, status = Open3.capture2e("git", "-C", @project.root, "status", "--porcelain")
-      ["Git: #{branch.strip} / #{status.success? ? (changes.empty? ? 'clean' : 'modified') : 'unknown'}"]
+      command = GitCommand.new(@project.root)
+      branch = command.capture("rev-parse", "--abbrev-ref", "HEAD")
+      return ["Git: unavailable"] unless branch.success?
+      changes = command.capture("status", "--porcelain")
+      ["Git: #{branch.stdout.strip} / #{changes.success? ? (changes.stdout.empty? ? 'clean' : 'modified') : 'unknown'}"]
     rescue SystemCallError
       ["Git: unavailable"]
     end
