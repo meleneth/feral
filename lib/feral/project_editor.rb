@@ -30,11 +30,13 @@ module Feral
             raise Error, "target #{name} already exists with a different declaration"
           end
           raise Error, "missing library source #{path}" unless File.file?(File.join(@project.root, path))
+          ensure_library_public_headers(document, name)
           next
         end
         full = File.join(@project.root, path)
         raise Error, "source already exists: #{path}" if File.exist?(full)
         document.append_command(:add_library, name, "STATIC", path)
+        ensure_library_public_headers(document, name)
         document.append_block(<<~CMAKE)
           if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             target_compile_options(#{name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -177,6 +179,27 @@ module Feral
     end
 
     private
+
+    # Public headers are part of the library target's usage requirements:
+    # both the library itself and targets linking it must find include/.
+    # Repair older generated libraries without touching their sources or
+    # rewriting authored include directories. Only unconditional PUBLIC
+    # declarations satisfy this contract.
+    def ensure_library_public_headers(document, name)
+      root = %q{"${CMAKE_CURRENT_SOURCE_DIR}/include"}
+      equivalent_roots = [root, root.delete('"'), "include", %q{"include"}]
+      present = document.nodes.grep(CMake::AST::Command).any? do |command|
+        next false unless command.name.casecmp?("target_include_directories")
+        args = command.arguments.map(&:raw)
+        next false unless args.shift == name
+        scope = nil
+        args.any? do |arg|
+          scope = arg if %w[PRIVATE PUBLIC INTERFACE].include?(arg)
+          scope == "PUBLIC" && equivalent_roots.include?(arg)
+        end
+      end
+      document.append_command(:target_include_directories, name, "PUBLIC", root) unless present
+    end
 
     def validate_name(name)
       raise Error, "invalid target name" unless /\A[A-Za-z][A-Za-z0-9_]*\z/.match?(name)
