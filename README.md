@@ -39,6 +39,13 @@ feral build
 feral test
 ```
 
+Generated static libraries publish the project-root `include/` directory as a
+native CMake PUBLIC usage requirement. A library and any target linking it
+can include headers such as `"example/simulation.hpp"` without repeating
+include paths. To repair an older Feral-generated library, rerun
+`feral library simulation` from a clean checkout; existing sources and
+equivalent public include declarations are preserved.
+
 Other languages (run from a directory outside an existing project):
 
 ```sh
