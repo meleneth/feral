@@ -126,9 +126,8 @@ module Feral
     end
 
     def git(*args)
-      env = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES].to_h { |key| [key, nil] }
-      output, _, status = Open3.capture3(env, "git", "-C", @project.root, *args)
-      [output, status]
+      result = GitCommand.new(@project.root).capture(*args)
+      [result.stdout, result.status]
     end
 
     def state_color(state)
