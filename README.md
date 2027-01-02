@@ -697,7 +697,48 @@ Bare new requires an absolute --destination. Activation and transactional bootst
 
 Use your normal Git identity. Commit your own work before invoking Feral actions. Do not edit files concurrently with Feral: its repository-local lock only coordinates cooperating operations, and recovery is limited to recorded file writes.
 
-### Architecture and non-goals
+### ⚠ Native Git subprocess exception (architectural decision)
+
+> [!IMPORTANT]
+> **Do not add direct Git invocations outside `Feral::GitCommand`.**
+> Prefer a maintained language-level wrapper for external tools unless its
+> public API cannot express a required invariant. This is a deliberate,
+> reviewed exception, not a blanket preference for shelling out.
+
+Feral's Git operations require exact, path-scoped transaction semantics:
+
+- Literal pathspec staging, path-limited commits (`git commit --only -- PATHS`),
+  and index rollback for only those paths. Never stage or roll back unrelated work.
+- Bootstrap's unconditional unrelated-history merge in a disposable repository,
+  then `--ff-only --no-overwrite-ignore` integration in the original checkout.
+  Git must refuse to replace ignored local files rather than silently accepting
+  its default overwrite behavior.
+- Distinct stdout/stderr and native exit codes (including `diff --quiet` exit 1),
+  NUL-delimited path lists, and a verified repository root with child-only Git
+  repository/index selectors cleared.
+
+The public API of ruby-git 6.0.0 was evaluated: its
+[merge facade](https://github.com/ruby-git/ruby-git/blob/v6.0.0/lib/git/repository/merging.rb)
+accepts no-commit and no-ff but does not expose ff-only, overwrite protection,
+or unrelated-history merging. Its
+[commit facade](https://github.com/ruby-git/ruby-git/blob/v6.0.0/lib/git/repository/committing.rb)
+does not expose path-limited commits, and its
+[staging facade](https://github.com/ruby-git/ruby-git/blob/v6.0.0/lib/git/repository/staging.rb)
+does not expose the global literal-pathspec option. The gem itself wraps the Git
+executable. Depending on its private command/execution layer, or mixing two
+backends with different path and environment handling, would break that stable
+boundary without eliminating the native executable.
+
+Instead, `GitCommand` is the only Ruby runtime adapter that invokes Git.
+`GitRepository` owns higher-level transactional policy; bootstrap and the
+dashboards use the same adapter. Shell installers may invoke Git before the gem
+is installed, and user-authored shell composition scripts remain shell scripts.
+No shell interpolation or process-wide environment mutation is used in the
+adapter. Revisit this decision if a wrapper's stable public API can express
+all the required invariants. Regression coverage is required before changing
+the backend.
+
+## Architecture and non-goals
 
 Feral resolves command intent into an explicit invocation context, selects a native language adapter, and dispatches module installations through a registry. C++ generators use [Cast (CMake::AST)](https://github.com/meleneth/cast) for structural CMake editing and the CMake File API for evaluated target checks. The Feralfile is JSON metadata, not executable Ruby. Mutation transactions record generated paths and maintain README capability entries before committing.
 
