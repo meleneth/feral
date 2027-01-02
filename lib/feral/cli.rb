@@ -4,6 +4,7 @@ module Feral
     GENERATORS = %w[library dependency link catch2 use codegen assets quality docker ci].freeze
 
     USAGE = {
+      "bootstrap" => ["SCRIPT [--cpp|--ruby|--python|--vue]", "Run a trusted shell script in an isolated generated project, then integrate its commits."],
       "new" => ["NAME [--cpp|--ruby|--python|--vue] [--destination PATH]", "Create a native project."],
       "init" => ["[--cpp|--ruby|--python|--vue] [--target NAME] [--dry-run]", "Adopt an existing project."],
       "activate" => ["PROFILE", "Select the project's build profile."],
@@ -48,7 +49,7 @@ module Feral
       end
       if program == "feral_bare"
         out.puts "Bare mode: project-scoped commands require absolute --project PATH and --configuration NAME."
-        out.puts "new requires absolute --destination PATH; init and activate are unavailable."
+        out.puts "new requires absolute --destination PATH; init, bootstrap and activate are unavailable."
       end
       out.puts parser
     end
@@ -131,6 +132,13 @@ module Feral
           out.puts fields.join(" | ")
         end
         return DependencyAudit.failed?(results) ? 1 : 0
+      end
+      if command == "bootstrap"
+        require_relative "bootstrap"
+        raise Error, "bootstrap is unavailable in bare mode" if bare
+        raise Error, "usage: feral bootstrap SCRIPT [--cpp|--ruby|--python|--vue]" unless args.length == 1 && (options.keys - [:language]).empty?
+        Bootstrap.new(cwd: cwd, env: env, out: out, err: err).run(args.first, language: options.fetch(:language, "cpp"))
+        return 0
       end
       if command == "init"
         require_relative "adoption"
