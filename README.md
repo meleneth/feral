@@ -642,6 +642,7 @@ Commands are prefixed with feral unless otherwise noted.
 
 | Command | Purpose |
 |---|---|
+| bootstrap SCRIPT | Run a shell composition script transactionally inside a generated project |
 | new NAME [--cpp\|--ruby\|--python\|--vue] [--destination PATH] | Bootstrap a new repository |
 | status | Show resolved project and context |
 | activate PROFILE | Persist local active context |
