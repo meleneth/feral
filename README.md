@@ -17,6 +17,53 @@ git clone https://github.com/meleneth/feral.git
 
 The installer places `feral` and `feral_bare` in `~/.local/bin` by default. Make sure that directory is on your PATH. For updates and uninstall, see [installation details](#installation-details).
 
+## Transactional bootstrap for a new Git repository
+
+Initialize a new Git repository with a committed README.md and a committed
+bootstrap.sh. Put the following invocation on the **first line** of that
+starter README (it can be inline code):
+
+```sh
+feral bootstrap bootstrap.sh
+```
+
+Write the script as ordinary shell commands, relative to the fresh project:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+feral library simulation
+feral link example simulation
+feral codegen skills --target simulation
+feral use quality
+feral use coverage
+```
+
+Replace `example` with the real repository directory name. Invoke bootstrap
+from the clean repository root on an attached branch with an initial commit.
+The directory name determines the project name; C++ is the default, or pass
+`--cpp`, `--ruby`, `--python`, or `--vue` explicitly. The script is executed with
+Bash in the generated project; `FERAL_BOOTSTRAP_SOURCE` points at a disposable
+copy of the committed starter files. The original bootstrap script stays in
+the resulting project. Commit any authored generated files within the script
+before returning, and use ordinary Feral commands for everything else.
+
+Feral generates a fresh native project and runs the script entirely in a
+temporary repository using the same Feral version. It rejects dirty worktrees,
+unexpected generated path overlaps, uncommitted generated changes, and an
+already bootstrapped project. It merges the generated history with a disposable
+copy of the starter, preserving the authored README and appending generated
+capability documentation. Only after success does it fast-forward the original
+checkout. Failure cleans up the temporary repositories without discarding
+the user's files. Nothing is pushed. Generated commits are retained; ignored
+build caches and local activation state are not transferred.
+
+The script is trusted shell code, not a security sandbox: it must not use
+absolute paths to mutate the original checkout or push. Do not edit the original
+checkout concurrently. Run `feral build` and `feral test` after integration,
+or include them in the script to gate publication of the generated scaffold.
+
 ## Usage
 
 Create and run a C++ project (requires CMake 3.31.6+ and a C++20 compiler):
@@ -634,7 +681,7 @@ For CI and scripts, feral_bare requires an absolute project path and explicit co
 feral_bare build --project /absolute/path/example/Feralfile --configuration release
 ```
 
-Bare new requires an absolute --destination. Activation is unavailable in bare mode. Bare mode isolates Feral context resolution, not the entire subprocess environment or toolchain.
+Bare new requires an absolute --destination. Activation and transactional bootstrap are unavailable in bare mode. Bare mode isolates Feral context resolution, not the entire subprocess environment or toolchain.
 
 ### Git and idempotency
 
