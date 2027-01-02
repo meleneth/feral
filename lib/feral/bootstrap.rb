@@ -2,20 +2,18 @@ require "open3"
 require "tmpdir"
 require "rbconfig"
 require "shellwords"
+require_relative "git_command"
 
 module Feral
   # Run trusted shell composition scripts against a fresh native project.
   # Both generation and the unrelated-history merge happen off the user's
   # checkout. Only the completed, validated merge is fast-forwarded into it.
   class Bootstrap
-    GIT_SELECTORS = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-                       GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-                       GIT_NAMESPACE GIT_PREFIX].freeze
     STARTER_README = "README.md"
 
     def initialize(cwd:, env: ENV, out: $stdout, err: $stderr)
       @root = File.realpath(cwd)
-      @env = env.to_h.merge(GIT_SELECTORS.to_h { |key| [key, nil] })
+      @env = GitCommand.environment(env)
       @env["FERAL_PROJECT"] = @env["FERAL_CONFIGURATION"] = nil
       @out, @err = out, err
     end
@@ -161,9 +159,7 @@ module Feral
     end
 
     def git(root, *args, env: {})
-      output, error, status = Open3.capture3(@env.merge(env), "git", "-C", root, *args)
-      raise Error, "git #{args.join(' ')} failed in #{root}: #{error.empty? ? output.strip : error.strip}" unless status.success?
-      output
+      GitCommand.new(root, env: @env).run(*args, env: env)
     end
 
     def execute(env, root, *argv)
