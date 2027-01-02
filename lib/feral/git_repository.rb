@@ -1,9 +1,10 @@
-require "open3"
+require_relative "git_command"
 
 module Feral
   class GitRepository
     def initialize(root)
       @root = File.realpath(root)
+      @command = GitCommand.new(@root)
     end
 
     def init
@@ -16,9 +17,11 @@ module Feral
       return false if paths.empty?
       paths.each { |path| validate_stage_path!(path) }
       git("--literal-pathspecs", "add", "--", *paths)
-      _, status = capture("diff", "--cached", "--quiet", "--exit-code")
-      return false if status.exitstatus == 0
-      raise Error, "cannot inspect staged changes" unless status.exitstatus == 1
+      result = @command.capture("diff", "--cached", "--quiet", "--exit-code")
+      return false if result.status.exitstatus == 0
+      unless result.status.exitstatus == 1
+        raise Error, "cannot inspect staged changes: #{result.stderr.strip}"
+      end
       staged = git("diff", "--cached", "--name-only", "-z").split("\0")
       raise Error, "unexpected staged files" unless (staged - paths).empty?
       git("--literal-pathspecs", "commit", "-m", message, "--only", "--", *paths)
@@ -150,17 +153,8 @@ module Feral
       git("var", "GIT_COMMITTER_IDENT")
     end
 
-    def capture(*args)
-      # Prevent ambient Git repository/index selectors from redirecting a mutation.
-      env = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES].to_h { |key| [key, nil] }
-      stdout, stderr, status = Open3.capture3(env, "git", "-C", @root, *args)
-      [stdout + (status.success? ? "" : stderr), status]
-    end
-
     def git(*args)
-      output, status = capture(*args)
-      raise Error, "git #{args.first} failed: #{output.strip}" unless status.success?
-      output
+      @command.run(*args)
     end
   end
 end
