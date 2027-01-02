@@ -16,8 +16,8 @@ module Feral
       CMake::AST::FileAPI.request(@context.build_dir)
       call(*@context.configure_prefix, "-S", @context.project.root, "-B", @context.build_dir,
            "-DCMAKE_BUILD_TYPE=#{@context.cmake_config}", *@context.configure_options)
-      graph = CMake::AST::FileAPI.read(@context.build_dir)
-      unless @context.project.adopted?
+      unless @context.project.native_layout?
+        graph = CMake::AST::FileAPI.read(@context.build_dir)
         CMake::AST::Verification::Expectations.new
           .target(@context.project.name, type: "EXECUTABLE", sources: ["src/main.cpp"])
           .verify(graph, configuration: @context.cmake_config).verify!
@@ -49,12 +49,23 @@ module Feral
       require_desktop!("run")
       build
       graph = CMake::AST::FileAPI.read(@context.build_dir)
-      target = graph.configuration(@context.cmake_config).target(@context.primary_target)
+      configuration = graph.configuration(@context.cmake_config)
+      if @context.project.inferred? && !@context.target
+        executables = configuration.targets.select { |target| target.type == "EXECUTABLE" }
+        if executables.length != 1
+          names = executables.map(&:name).sort
+          raise Error, "expected one executable in #{@context.project.root}, found #{names.empty? ? 'none' : names.join(', ')}; use feral run --target NAME"
+        end
+        target = executables.first
+      else
+        target = configuration.target(@context.primary_target)
+      end
+      raise Error, "target #{target.name} is #{target.type}, not an executable" unless target.type == "EXECUTABLE"
       raise Error, "expected one executable artifact" unless target.artifacts.length == 1
       executable = File.realpath(File.expand_path(target.artifacts.first, @context.build_dir))
       root = File.realpath(@context.build_dir)
       raise Error, "artifact escapes build directory" unless executable.start_with?(root + File::SEPARATOR)
-      if @context.project.adopted?
+      if @context.project.native_layout?
         hint = @context.project.runtime
         working = hint.fetch("working_directory", ".")
         directory = working == "@artifact" ? File.dirname(executable) : File.realpath(File.join(@context.project.root, working))

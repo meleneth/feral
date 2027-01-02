@@ -27,17 +27,43 @@ module Feral
     LANGUAGES = %w[cpp ruby python vue].freeze
     attr_reader :path, :name, :language, :metadata, :configurations, :default_configuration
 
-    def self.discover(cwd)
+    NATIVE_MANIFEST = "CMakeLists.txt".freeze
+    # Native operations can be attempted without adopting or modifying a checkout.
+    NATIVE_COMMANDS = %w[status configure build test run clean check].freeze
+
+    def self.discover(cwd, native: false)
+      nearest_native = nil
       Pathname.new(cwd).expand_path.ascend do |directory|
         candidate = directory.join(FILE)
         return candidate.to_s if candidate.file?
+        cmake = directory.join(NATIVE_MANIFEST)
+        nearest_native ||= cmake.to_s if native && cmake.file?
       end
-      raise Error, "no Feralfile found"
+      return nearest_native if nearest_native
+      raise Error, native ? "no Feralfile or CMakeLists.txt found from #{cwd}" : "no Feralfile found; run feral init to adopt the project"
     end
 
-    def initialize(path)
+    def self.resolve(path, command)
+      location = Pathname.new(path).expand_path
+      if location.directory?
+        manifest = location.join(FILE)
+        location = manifest.file? ? manifest : location.join(NATIVE_MANIFEST)
+      end
+      if location.basename.to_s == NATIVE_MANIFEST && location.file?
+        manifest = location.dirname.join(FILE)
+        return new(manifest.to_s) if manifest.file?
+        unless NATIVE_COMMANDS.include?(command)
+          raise Error, "#{command} requires a Feralfile; run feral init in #{location.dirname}"
+        end
+        return new(location.to_s, inferred: true)
+      end
+      new(location.to_s)
+    end
+
+    def initialize(path, inferred: false)
       @path = File.realpath(path).freeze
-      data = JSON.parse(File.binread(@path))
+      @inferred = inferred
+      data = inferred ? native_metadata : JSON.parse(File.binread(@path))
       unless data.is_a?(Hash) && [1, 2, 3].include?(data["schema"]) &&
              data["name"].is_a?(String) && NAME.match?(data["name"])
         raise Error, "invalid Feralfile schema"
@@ -72,10 +98,12 @@ module Feral
       raise Error, "cannot read project: #{error.message}"
     end
 
-    def adopted? = metadata["schema"] == 3
+    def inferred? = @inferred
+    def adopted? = metadata["schema"] == 3 && !inferred?
+    def native_layout? = adopted? || inferred?
     def runtime = metadata.fetch("runtime", {})
     def primary_target
-      return name unless adopted?
+      return name unless native_layout?
       runtime["default_target"] || raise(Error, "no unambiguous executable; set runtime.default_target in Feralfile or pass --target")
     end
     def root = File.dirname(path)
@@ -85,13 +113,14 @@ module Feral
     def build_layout = metadata.fetch("build")
 
     def active
-      return default_configuration unless File.exist?(state_path)
+      return default_configuration if inferred? || !File.exist?(state_path)
       value = File.binread(state_path).strip
       raise Error, "invalid active configuration" unless configurations.include?(value)
       value
     end
 
     def activate(value)
+      raise Error, "activate requires a Feralfile; run feral init" if inferred?
       raise Error, "unknown configuration #{value}" unless configurations.include?(value)
       FileUtils.mkdir_p(File.dirname(state_path))
       require "tempfile"
@@ -100,6 +129,26 @@ module Feral
         file.flush
         File.rename(file.path, state_path)
       end
+    end
+    private
+
+    def native_metadata
+      unless File.basename(path) == NATIVE_MANIFEST && File.file?(path)
+        raise Error, "expected CMakeLists.txt at #{path}"
+      end
+      # Do not parse/evaluate user CMake merely to select a build root. CMake
+      # itself is authoritative, and run resolves the executable after configure.
+      candidate = File.basename(root).gsub(/[^A-Za-z0-9_-]/, "-")
+      candidate = "cmake-#{candidate}" unless NAME.match?(candidate)
+      data = ProjectLayout.manifest(candidate, "cpp")
+      data["schema"] = 3
+      data["configurations"] = %w[debug release desktop]
+      data["configurations"] << "android" if Android.installed?(root)
+      data["runtime"] = {}
+      data["build"]["sources"] = %w[src source app].select { |entry| File.directory?(File.join(root, entry)) }
+      data["build"]["headers"] = %w[include inc].select { |entry| File.directory?(File.join(root, entry)) }
+      data["build"]["tests"] = %w[tests test spec].select { |entry| File.directory?(File.join(root, entry)) }
+      data
     end
   end
 
@@ -147,7 +196,7 @@ module Feral
         path = options[:project]
         raise Error, "--project and --configuration required in bare mode" unless path && options[:configuration]
         raise Error, "--project must be absolute in bare mode" unless Pathname.new(path).absolute?
-        Invocation.new(project: Project.new(path), configuration: options[:configuration], command: command, target: options[:target])
+        Invocation.new(project: Project.resolve(path, command), configuration: options[:configuration], command: command, target: options[:target])
       end
     end
 
@@ -157,8 +206,8 @@ module Feral
       end
 
       def resolve(command, options)
-        path = options[:project] || @env["FERAL_PROJECT"] || Project.discover(@cwd)
-        project = Project.new(File.expand_path(path, @cwd))
+        path = options[:project] || @env["FERAL_PROJECT"] || Project.discover(@cwd, native: Project::NATIVE_COMMANDS.include?(command))
+        project = Project.resolve(File.expand_path(path, @cwd), command)
         config = options[:configuration] || @env["FERAL_CONFIGURATION"] || project.active
         Invocation.new(project: project, configuration: config, command: command, target: options[:target])
       end

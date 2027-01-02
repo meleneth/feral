@@ -103,7 +103,7 @@ feral new dashboard --vue
 
 Run `feral configure` inside each project to resolve dependencies and record its native lockfile.
 
-Already have a project? Run `feral init --dry-run` from a clean, committed repository, then `feral init` to adopt it. Run `feral` without arguments to open the project dashboard, or `feral modules` to explore the available capabilities.
+Already have a CMake project? Run `feral build` or `feral test` directly; a Feralfile is not required for native lifecycle commands. When you want Feral to manage or modify the project, run `feral init --dry-run` from a clean, committed repository, then `feral init` to adopt it. Run `feral` without arguments for project status/the managed dashboard, or `feral modules` to explore the available capabilities.
 
 ## What Feral gives you
 
@@ -454,6 +454,26 @@ Include `feral/profile.hpp` and use FERAL_ZONE(), FERAL_ZONE_NAMED(name), FERAL_
 ### Adopt an existing project
 
 From a clean, committed Git repository, run `feral init --dry-run` to inspect the proposed metadata, then `feral init` to commit adoption. Use `--cpp`, `--ruby`, `--python`, or `--vue` when multiple manifests exist, and `--target NAME` to override CMake executable discovery. Adoption never configures CMake or installs dependencies. Schema 3 stores runtime hints (`default_target`, `working_directory`, `arguments`, `environment`) and C++ layout hints. `feral run --target NAME` overrides the persisted target. Set the schema 3 runtime `working_directory` to `@artifact` for applications that load assets relative to the built executable. Ambiguous targets require an explicit hint. Existing non-C++ lifecycle commands still require the adapter's native conventions. CMake subdirectory target discovery and arbitrary native presets are not yet implemented.
+
+### Build native CMake projects without adopting them
+
+If no enclosing Feralfile exists, Feral can infer a temporary C++ project from
+the nearest ancestor `CMakeLists.txt`. From the native checkout use
+`feral configure`, `feral build`, `feral test`, `feral run`, `feral clean`,
+`feral check` or `feral status` directly. The ordinary desktop debug/release
+profiles use `build/desktop/<profile>`. Feral does not parse user CMake before
+attempting the native configuration, require a Git repository or clean
+worktree, write a Feralfile, activate a profile, or commit anything for these
+inferred operations. If the project already provides the complete Android
+script contract, the Android profile is available as well.
+
+An enclosing Feralfile remains authoritative, even if invalid. Use an explicit
+`--project /absolute/path/CMakeLists.txt` (or project directory) to select a
+different independent CMake project. Bare mode supports these explicit paths
+with its usual required configuration. `feral run` selects the sole evaluated
+executable; when there are several, pass `--target NAME`. CMake diagnostics are
+not hidden. Mutating operations including `feral use` and persistent
+`feral activate` still require explicit adoption through `feral init`.
 
 ### Feralfile and dashboard
 

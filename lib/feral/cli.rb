@@ -10,7 +10,7 @@ module Feral
       "activate" => ["PROFILE", "Select the project's build profile."],
       "status" => ["", "Report project and active profile."],
       "configure" => ["", "Configure the native build."],
-      "build" => ["", "Build the native project."],
+      "build" => ["", "Build the native project (CMakeLists.txt is enough for unmanaged C++ projects)."],
       "test" => ["", "Build and run native tests."],
       "run" => ["[--target NAME]", "Build and run the program."],
       "clean" => ["", "Clean the active native build."],
@@ -59,7 +59,12 @@ module Feral
       bare = File.basename(program) == "feral_bare"
       if args.empty? && !bare
         require_relative "project_dashboard"
-        context = Context::AmbientResolver.new(cwd: cwd, env: env).resolve("status", { project: Project.discover(cwd) })
+        context = Context::AmbientResolver.new(cwd: cwd, env: env).resolve("status", {})
+        if context.project.inferred?
+          out.puts "#{context.project.name} #{context.platform}/#{context.configuration} (native CMake; no Feralfile)"
+          out.puts "Run feral build, feral test or feral init to adopt this project."
+          return 0
+        end
         return ProjectDashboard.new(context, out: out).run
       end
       command = args.shift
@@ -81,7 +86,7 @@ module Feral
             options[:language] = language
           end
         end
-        p.on("--project PATH", "Explicit project location") { |v| options[:project] = v }
+        p.on("--project PATH", "Explicit Feralfile, CMakeLists.txt or project directory") { |v| options[:project] = v }
         p.on("--configuration NAME", "Build configuration/profile") { |v| options[:configuration] = v }
         p.on("--dry-run", "Preview adoption without writing") { options[:dry_run] = true }
         p.on("--target NAME", "Native target name") { |v| options[:target] = v }
@@ -262,7 +267,12 @@ module Feral
       if explain
         out.puts context.bare_argv.shelljoin
       elsif command == "status"
-        out.puts "#{context.project.name} #{context.platform}/#{context.configuration}"
+        suffix = context.project.inferred? ? " (native CMake; no Feralfile)" : ""
+        out.puts "#{context.project.name} #{context.platform}/#{context.configuration}#{suffix}"
+      elsif context.project.inferred?
+        # The native build is not a Feral mutation: no Git repository, clean
+        # worktree, generated metadata or source changes are required.
+        Languages.fetch(context.project.language).execute(context, command)
       else
         GitRepository.new(context.project.root).assert_clean!
         Languages::Mutations.execute(context, command) do
